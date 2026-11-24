@@ -175,6 +175,21 @@ export class TouchControls {
 
   readonly dispose: () => void;
 
+  /**
+   * True when a finger at this point (client px) is on the buttons: the movement pad, a button, or
+   * the sound and pause tools. Anywhere else a touch is the game's pointer.
+   */
+  covers(clientX: number, clientY: number): boolean {
+    if (!this.shown) return false;
+    const near = (element: Element, slack: number) => {
+      const r = element.getBoundingClientRect();
+      return r.width > 0 && clientX >= r.left - slack && clientX <= r.right + slack && clientY >= r.top - slack && clientY <= r.bottom + slack;
+    };
+    if (this.buttons.some((b) => b.element.parentElement === this.move) && near(this.move, 28)) return true;
+    if (this.buttons.some((b) => b.element.parentElement !== this.move && near(b.element, 18))) return true;
+    return Array.from(this.root.querySelectorAll(".tools button")).some((b) => near(b, 4));
+  }
+
   /** Lays out the buttons for these actions: a scene can need others than the one before. */
   setActions(actions: readonly Action[]): void {
     const has = (a: Action) => actions.includes(a);
