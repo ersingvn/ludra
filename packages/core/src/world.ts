@@ -53,6 +53,7 @@ import {
   type Talking,
 } from "./story.ts";
 import { buildGrid, findPath, type NavGrid } from "./nav.ts";
+import { crashed, fly, lookAndWalk, newFlightState, thirdPersonPose, type Flight, type FlightState } from "./motion3d.ts";
 import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type BeatEvent } from "./beat.ts";
 import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
 import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
@@ -103,6 +104,8 @@ export interface ChaseState extends Chase {
 }
 
 export interface CharacterState extends Character {
+  /** Degrees it looks up (+) or down (-), with `look`. Its turn is rotation y. */
+  pitch: number;
   coyoteTimer: number;
   jumping: boolean;
   bufferTimer: number;
@@ -163,6 +166,8 @@ export interface Entity {
   follow?: FollowState;
   /** The scene's beat clock and rhythm chart. */
   beat?: BeatState;
+  /** A plane or a ship the player flies. */
+  flight?: FlightState;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -555,6 +560,7 @@ export class World {
     if (this.updateDialogue(pressed)) input = pressed = NO_INPUT;
     this.updatePlatformers(input, pressed);
     this.updateCharacters(input, pressed);
+    this.updateFlight(input);
     this.updateTopdown(input);
     this.updateVehicles(input, pressed);
     this.updateBeats(pressed);
@@ -566,6 +572,7 @@ export class World {
     updateFollowers({ entities: this.entities, dimensions: this.dimensions, emit: (event) => this.emit(event), remove: (e) => this.remove(e) });
     this.updateTweens();
     this.physics.step(this.physicsHost);
+    this.updateCameras();
     this.updateTouches();
     if (this.over) return;
     this.updateRace();
@@ -746,6 +753,11 @@ export class World {
       // A walker stays upright: a capsule that tips over has its feet in the floor and can't find a way.
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
+    }
+    if (entity.flight && entity.body) {
+      // Its speed and turns are the flight's own; physics only stops it on what it hits.
+      entity.body.gravityScale = 0;
+      entity.body.fixedRotation = true;
     }
     if (def.components.beat) entity.beat = newBeatState(resolveComponent<Beat>("beat", def.components.beat), this.musicTempo);
     if (entity.vehicle) {
@@ -1422,9 +1434,15 @@ export class World {
       const length = Math.sqrt(dx * dx + dz * dz) || 1;
       b.vx = (dx / length) * c.speed;
       b.vz = (dz / length) * c.speed;
+      // First and third person: walk where it faces, turned by the look input.
+      const walk = lookAndWalk(e, c, held);
+      if (walk) {
+        b.vx = walk.x * c.speed;
+        b.vz = walk.z * c.speed;
+      }
       // Facing -z is a turn of 0; walking right (+x) is -90 (turning right is clockwise from above).
       // dmath: the same bits on every machine, so the facing angle is part of the golden hash safely.
-      if (c.faceMovement && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
+      if (c.faceMovement && !walk && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
 
       if (b.grounded) c.coyoteTimer = c.coyoteTime + EPSILON;
       if (pressed.has("jump")) c.bufferTimer = c.jumpBuffer + EPSILON;
@@ -1466,6 +1484,24 @@ export class World {
       }
       if (this.dimensions === 3) steerVehicle3D(e, control, track, emit);
       else driveVehicle2D(e, control, track, emit);
+    }
+  }
+
+  /** Planes and ships: the keys and the look input fly them. */
+  private updateFlight(input: ReadonlySet<Action>): void {
+    for (const e of this.entities) if (e.flight && e.body && !e.removed) fly(e, input, this.gravity);
+  }
+
+  /** After physics: third-person cameras find their place (walls pull them in); flyers that hit something crash. */
+  private updateCameras(): void {
+    for (const e of this.entities) {
+      if (e.flight && e.body && !e.removed && isPlayer(e) && crashed(e)) this.kill(e, "crash");
+    }
+    for (const camera of this.entities) {
+      const spec = camera.camera3d;
+      if (!spec || spec.mode !== "thirdPerson" || this.dimensions !== 3) continue;
+      const target = (spec.target ? this.get(spec.target) : undefined) ?? this.entities.find(isPlayer);
+      spec.pose = target ? thirdPersonPose(camera, target, this.physics, this.physicsHost) : undefined;
     }
   }
 
@@ -1972,6 +2008,12 @@ export class World {
     b.vz = 0;
     b.grounded = false;
     b.standingOn = undefined;
+    if (player.flight) {
+      player.flight.now = player.flight.speed;
+      player.transform.rotationX = 0;
+      player.transform.rotation = 0;
+    }
+    if (player.character) player.character.pitch = 0;
     if (player.vehicle) Object.assign(player.vehicle, { speed: 0, steer: 0, boostLeft: 0, drifting: false, driftTime: 0, driftDir: 0 });
     for (const p of [player.platformer, player.character]) {
       if (!p) continue;
@@ -1997,7 +2039,8 @@ function createEntity(def: EntityDef): Entity {
     };
   }
   if (c.topdown) entity.topdown = resolveComponent<Topdown>("topdown", c.topdown);
-  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), coyoteTimer: 0, bufferTimer: 0, jumping: false };
+  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), pitch: 0, coyoteTimer: 0, bufferTimer: 0, jumping: false };
+  if (c.flight) entity.flight = newFlightState(resolveComponent<Flight>("flight", c.flight));
   if (c.vehicle) entity.vehicle = newVehicleState(resolveComponent<Vehicle>("vehicle", c.vehicle));
   if (c.driver) entity.driver = resolveComponent<Driver>("driver", c.driver);
   if (c.track) entity.track = { ...resolveComponent<TrackState>("track", c.track), racers: {}, finishers: 0 };
@@ -2005,7 +2048,7 @@ function createEntity(def: EntityDef): Entity {
     const f = resolveComponent<FollowState>("follow", c.follow);
     entity.follow = { ...f, along: f.start, arrived: false };
   }
-  if (entity.platformer || entity.topdown || entity.character || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
+  if (entity.platformer || entity.topdown || entity.character || entity.flight || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
   if (c.collectible) entity.collectible = resolveComponent<Collectible>("collectible", c.collectible);
   if (c.patrol) entity.patrol = { ...resolveComponent<Patrol>("patrol", c.patrol), originX: transform.x, originY: transform.y, originZ: transform.z };
   if (c.chase) {
@@ -2071,7 +2114,7 @@ function defaultCell(size: number, is3D: boolean): number {
 }
 
 function isPlayer(e: Entity): boolean {
-  return !!(e.platformer || e.topdown || e.character || (e.vehicle && !e.driver)) && !!e.body;
+  return !!(e.platformer || e.topdown || e.character || e.flight || (e.vehicle && !e.driver)) && !!e.body;
 }
 
 /** The chart's tally for snapshots and assertions ("notes.miss == 0"). */

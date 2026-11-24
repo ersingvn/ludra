@@ -212,7 +212,15 @@ export function driverControl(e: Entity, track: Entity, player: Entity | undefin
   const here = nearestOnPath(shape, e.transform, is3D);
   const speed = Math.abs(v.speed);
   const ahead = Math.max(half, speed * 0.45);
-  const target = pointAlong(shape, here.along + ahead, is3D);
+  // Never aim past the next gate: a driver that went wide of one turns back for it.
+  let reach = here.along + ahead;
+  const racer = t.racers[e.id];
+  if (racer && t.laps > 0) {
+    const gateAt = racer.next === 0 && t.loop ? shape.length : (shape.at[racer.next] ?? shape.length);
+    const gap = gateAt - here.along;
+    if (gap > -shape.length / 2 && gap < shape.length / 2) reach = Math.min(reach, gateAt + half * 0.5);
+  }
+  const target = pointAlong(shape, reach, is3D);
   const near = pointAlong(shape, here.along, is3D);
   // Heading in the plane: 2D rotation (clockwise from +x); 3D rotationY (0 faces -z).
   const tx = target.x - e.transform.x;
@@ -229,10 +237,11 @@ export function driverControl(e: Entity, track: Entity, player: Entity | undefin
   let cornerSpeed = Infinity;
   const nearAngle = atan2(near.dy, near.dx);
   for (const share of [0.5, 1, 1.5, 2.5]) {
-    const reach = half * 2 * share + speed * 0.3;
-    const there = pointAlong(shape, here.along + reach, is3D);
+    const span = half * 2 * share + speed * 0.3;
+    const there = pointAlong(shape, here.along + span, is3D);
     const theta = Math.abs(normalizeDegrees((atan2(there.dy, there.dx) - nearAngle) * (180 / Math.PI)));
-    if (theta > 5) cornerSpeed = Math.min(cornerSpeed, (v.turn * (reach + half) * (0.75 + 0.25 * d.skill)) / theta);
+    // 3D cars slide on their tyres: they take corners a little slower than they could turn.
+    if (theta > 5) cornerSpeed = Math.min(cornerSpeed, (v.turn * (span + half) * (0.75 + 0.25 * d.skill) * (is3D ? 0.8 : 1)) / theta);
   }
   let rubber = 1;
   if (player && player !== e && d.rubberBand > 0 && t.racers[player.id] && t.racers[e.id]) {

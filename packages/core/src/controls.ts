@@ -42,6 +42,8 @@ export interface PadState {
   pause: boolean;
   /** Back/select was just pressed: mute. */
   mute: boolean;
+  /** The right stick, -1..1 each way past the dead zone: it turns the view (look) in first and third person. */
+  look: { x: number; y: number };
 }
 
 /**
@@ -56,11 +58,14 @@ export class Gamepads {
     const actions = new Set<Action>();
     let start = false;
     let back = false;
+    const look = { x: 0, y: 0 };
     const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
       const button = (i: number) => (pad.buttons[i]?.pressed ?? false) || (pad.buttons[i]?.value ?? 0) > 0.5;
-      const [x = 0, y = 0] = pad.axes;
+      const [x = 0, y = 0, rx = 0, ry = 0] = pad.axes;
+      if (Math.abs(rx) > STICK_DEADZONE) look.x += rx;
+      if (Math.abs(ry) > STICK_DEADZONE) look.y += ry;
       if (button(14) || x < -STICK_DEADZONE) actions.add("left");
       if (button(15) || x > STICK_DEADZONE) actions.add("right");
       if (button(12) || y < -STICK_DEADZONE) actions.add("up");
@@ -70,7 +75,7 @@ export class Gamepads {
       start ||= button(9);
       back ||= button(8);
     }
-    const state = { actions, pause: start && !this.start, mute: back && !this.back };
+    const state = { actions, pause: start && !this.start, mute: back && !this.back, look };
     this.start = start;
     this.back = back;
     return state;

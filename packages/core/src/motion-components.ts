@@ -80,4 +80,21 @@ export const MOTION_COMPONENTS = {
       clear: { type: "number", min: 0, default: 0, description: "When every note is judged: hit this share (0..1) to win, less is game over. 0 = the chart's end decides nothing (scripts do)." },
     },
   },
+  flight: {
+    description:
+      'Flies in 3D: a plane or a ship. Plane: up/down pitch the nose (up = nose up; invertY: true for a stick pulled back), left/right roll and the bank turns it, jump speeds up and action slows down; climbing costs speed and diving gains it, never below minSpeed; let go and it levels its wings. Ship: left/right turn it flat, no stall, no gravity on its speed. The mouse (pointer lock) and right stick steer too, and "look:dx,dy" in input scripts. Needs a dynamic body (gravity is the flight\'s business); hitting something solid kills it when crash is true. Pair with camera3d "thirdPerson".',
+    requires: ["transform", "body"],
+    fields: {
+      mode: { type: "enum", values: ["plane", "ship"], default: "plane", description: "plane banks to turn and stalls without speed; ship turns flat (space, hovercraft)." },
+      speed: { type: "number", min: 0, default: 20, description: "Cruising speed in m/s: where it settles with neither jump nor action." },
+      minSpeed: { type: "number", min: 0, default: 8, description: "plane: slowest it flies." },
+      maxSpeed: { type: "number", min: 0, default: 45, description: "Fastest it flies, m/s." },
+      accel: { type: "number", min: 0, default: 12, description: "m/s² jump (throttle) and action (brake) change its speed by." },
+      pitchRate: { type: "number", min: 0, default: 60, description: "Degrees per second up/down pitch it." },
+      rollRate: { type: "number", min: 0, default: 100, description: "plane: degrees per second left/right roll it." },
+      yawRate: { type: "number", min: 0, default: 60, description: "Degrees per second it turns: ship, from left/right; plane, at a 90° bank." },
+      invertY: { type: "boolean", default: false, description: "Up pitches the nose down (a flight stick)." },
+      crash: { type: "boolean", default: true, description: "Flying into something solid kills it (respawn, or a life lost)." },
+    },
+  },
 } satisfies Record<string, ComponentSpec>;

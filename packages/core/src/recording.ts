@@ -1,5 +1,5 @@
 import { ACTIONS, type Action } from "./types.ts";
-import { pointerOf, pointerSegment, samePointer, type PointerInput } from "./input.ts";
+import { lookOf, lookSegment, pointerOf, pointerSegment, samePointer, type PointerInput } from "./input.ts";
 import type { World } from "./world.ts";
 import { findPlayer } from "./solve.ts";
 
@@ -273,6 +273,18 @@ export class Recorder {
 
   private addFrame(take: Take, input: ReadonlySet<Action>): void {
     const actions = ACTIONS.filter((action) => input.has(action)).join("+");
+    // A turn of the view (pointer lock, the right stick) is its own one-frame segment: "look:dx,dy".
+    const look = lookOf(input);
+    if (look && (look.dx !== 0 || look.dy !== 0)) {
+      this.closeRun(take);
+      this.played = true;
+      this.runActions = "";
+      this.runKey = `${actions ? `${actions}+` : ""}${lookSegment(look)}`;
+      this.runFrames = 1;
+      this.closeRun(take);
+      take.frames++;
+      return;
+    }
     // The pointer is written when it moves or its button changes: "press:x,y", "move:x,y", "release:x,y".
     const given = pointerOf(input);
     const moved = given !== undefined && !samePointer(given, this.pointer);

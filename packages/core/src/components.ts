@@ -58,6 +58,7 @@ export const COMPONENT_NAMES = [
   "track",
   "follow",
   "beat",
+  "flight",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -211,6 +212,17 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       stepHeight: { type: "number", min: 0, default: 0.3, description: "Ledges up to this many metres are stepped onto without jumping (stairs). 0 turns it off." },
       push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
       faceMovement: { type: "boolean", default: true, description: "Turns to face the way it walks (rotation y), so its mesh looks where it goes." },
+      look: {
+        type: "enum",
+        values: ["none", "pointer", "stick"],
+        default: "none",
+        description:
+          'First- and third-person control. "pointer": the mouse turns the view (pointer lock: click the game; touch: drag; the right stick too), up/down walk forward and back where it faces, left/right strafe. "stick": left/right turn it (keyboard and d-pad aiming; the right stick and mouse still look), up/down walk. "none": the arrow keys walk along x/z. Input scripts turn it with "look:dx,dy" (degrees right and down). Pair it with camera3d "firstPerson" or "thirdPerson".',
+      },
+      turnSpeed: { type: "number", min: 0, default: 150, description: 'look "stick": degrees per second left/right turn it.' },
+      pitchLimit: { type: "number", min: 0, default: 80, description: "How far up or down it can look, in degrees." },
+      invertY: { type: "boolean", default: false, description: "Looking: moving the mouse or stick up looks down (flight-stick style)." },
+      sensitivity: { type: "number", min: 0, default: 0.15, description: "Degrees the view turns per pixel the mouse moves (browser; input scripts give degrees)." },
     },
   },
   collectible: {
@@ -459,7 +471,12 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       '3D: the camera. follow = behind and above the target (the player by default), never turning with it; orbit = circling the target; firstPerson = from the target\'s eyes, looking where it faces; fixed = from this entity\'s position toward lookAt. Without one, a follow camera watches the first character. Presentation only.',
     requires: ["transform"],
     fields: {
-      mode: { type: "enum", values: ["follow", "orbit", "firstPerson", "fixed"], default: "follow", description: "How it moves." },
+      mode: {
+        type: "enum",
+        values: ["follow", "orbit", "firstPerson", "thirdPerson", "fixed"],
+        default: "follow",
+        description: "How it moves. thirdPerson: behind the target where it faces and looks (a character with look, a flyer, a car), distance behind and height above, pulled in front of walls so they never hide the player.",
+      },
       target: { type: "string", default: "", description: "Id of the entity to watch. Empty = the first character." },
       fov: { type: "number", min: 1, default: 55, description: "Vertical field of view in degrees. 35 = telephoto, 75 = wide." },
       distance: { type: "number", min: 0, default: 9, description: "follow and orbit: how far from the target, in metres." },
@@ -665,7 +682,9 @@ export interface Light {
 }
 
 export interface Camera3D {
-  mode: "follow" | "orbit" | "firstPerson" | "fixed";
+  mode: "follow" | "orbit" | "firstPerson" | "thirdPerson" | "fixed";
+  /** thirdPerson: where the simulation placed it this frame (walls pull it in). */
+  pose?: import("./motion3d.ts").CameraPose;
   target: string;
   fov: number;
   distance: number;
@@ -686,6 +705,11 @@ export interface Character {
   stepHeight: number;
   push: number;
   faceMovement: boolean;
+  look: "none" | "pointer" | "stick";
+  turnSpeed: number;
+  pitchLimit: number;
+  invertY: boolean;
+  sensitivity: number;
 }
 
 export interface Patrol {

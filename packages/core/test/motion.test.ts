@@ -347,3 +347,29 @@ describe("beat check", () => {
     assert.deepEqual(validateScene(fixture("rhythm.scene.json")).diagnostics.filter((d) => d.code !== "W_NO_PLAYER"), []);
   });
 });
+
+describe("look input", () => {
+  test('"look:dx,dy" turns in one frame; with a duration it is spread over it; held actions go first', async () => {
+    const { lookOf } = await import("../src/input.ts");
+    const flick = InputScript.parse("look:90,-10");
+    assert.equal(flick.totalFrames, 1);
+    assert.deepEqual(lookOf(flick.at(0)), { dx: 90, dy: -10 });
+    const slow = InputScript.parse("wait:2f, up+look:-30,6:0.5s");
+    assert.equal(slow.totalFrames, 32);
+    assert.deepEqual(lookOf(slow.at(2)), { dx: -1, dy: 0.2 });
+    assert.ok(slow.at(2).has("up"));
+    assert.equal(lookOf(slow.at(0)), undefined);
+  });
+
+  test("bad looks are explained", () => {
+    assert.throws(() => InputScript.parse("look:90"), /look:dx,dy/);
+    assert.throws(() => InputScript.parse("look+up:1,2"), /must come last/);
+  });
+
+  test("look and the pointer ride together on one frame", async () => {
+    const { lookOf, pointerOf } = await import("../src/input.ts");
+    const s = InputScript.parse("move:10,20, look:5,0");
+    assert.deepEqual(pointerOf(s.at(1)), { x: 10, y: 20, down: false });
+    assert.deepEqual(lookOf(s.at(1)), { dx: 5, dy: 0 });
+  });
+});

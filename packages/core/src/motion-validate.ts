@@ -48,6 +48,20 @@ export function validateMotion(entities: readonly unknown[], is3D: boolean, erro
       }
     }
 
+    if (isObject(c.flight)) {
+      if (!is3D) error("E_FLIGHT_2D", `${path}.components.flight`, `"flight" on entity ${label} flies in 3D only.`, 'Add "dimensions": 3 to "world", or move a 2D ship with "topdown" or a script.');
+      if (body && bodyType !== "dynamic") error("E_FLIGHT_NEEDS_DYNAMIC_BODY", `${path}.components.body.type`, `Entity ${label} has "flight" but its body is "${String(bodyType)}", so it can't fly into anything.`, 'Set "type": "dynamic" on its body (flight turns its gravity off).');
+      const f = c.flight;
+      if (typeof f.minSpeed === "number" && typeof f.maxSpeed === "number" && f.minSpeed > f.maxSpeed) {
+        error("E_FLIGHT_SPEEDS", `${path}.components.flight.minSpeed`, `flight.minSpeed (${f.minSpeed}) on entity ${label} is above maxSpeed (${f.maxSpeed}).`, "minSpeed 8, speed 20, maxSpeed 45 fly well.");
+      }
+    }
+    const character = isObject(c.character) ? c.character : undefined;
+    if (character && character.look !== undefined && character.look !== "none" && is3D) {
+      const looks = entities.some((other) => isObject(other) && isObject(other.components) && isObject(other.components.camera3d) && ["firstPerson", "thirdPerson"].includes(String(other.components.camera3d.mode)));
+      if (!looks) warn("W_LOOK_CAMERA", `${path}.components.character.look`, `Entity ${label} looks around, but no camera3d looks with it: the follow camera never turns.`, 'Add an entity with "camera3d": { "mode": "thirdPerson" } (or "firstPerson").');
+    }
+
     const driver = isObject(c.driver) ? c.driver : undefined;
     if (driver) {
       const wanted = typeof driver.track === "string" ? driver.track : "";

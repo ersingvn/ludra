@@ -6,7 +6,7 @@ import { physicsEngineName } from "./engines.ts";
 import { drawDialogue } from "./dialogue-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
-import { InputScript, withPointer, type PointerInput } from "./input.ts";
+import { InputScript, withLook, withPointer, type LookInput, type PointerInput } from "./input.ts";
 import { LABEL_HEIGHT, layoutLabels, type Label } from "./labels.ts";
 import { ParticleSystem } from "./particles.ts";
 import { pixelText } from "./pixelfont.ts";
@@ -742,6 +742,32 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     const place = seen ? { x: seen.cameraX + pointerAt.x / seen.zoom, y: seen.cameraY + pointerAt.y / seen.zoom } : {};
     return { ...place, sx: pointerAt.x, sy: pointerAt.y, down: pointerDown || pointerTap };
   };
+  // Looking around (v1.0 motion): with a character that looks or a flyer, a click locks the mouse to
+  // the game and its movement turns the view; a finger dragging on the game does the same, and the
+  // right stick. What a frame gathers goes into its first step as "look" (degrees), like a script's look:dx,dy.
+  const lookTurn: LookInput = { dx: 0, dy: 0 };
+  let padLook = { x: 0, y: 0 };
+  const looker = () => world.entities.find((e) => (e.character && e.character.look !== "none") || e.flight);
+  const sensitivity = () => looker()?.character?.sensitivity ?? 0.15;
+  const onLook = (event: PointerEvent | MouseEvent) => {
+    if (!looker()) return;
+    if (document.pointerLockElement === canvas) {
+      lookTurn.dx += event.movementX * sensitivity();
+      lookTurn.dy += event.movementY * sensitivity();
+    } else if (event instanceof PointerEvent && event.pointerType !== "mouse" && pointerDown && event.type === "pointermove") {
+      lookTurn.dx += event.movementX * sensitivity() * 2;
+      lookTurn.dy += event.movementY * sensitivity() * 2;
+    }
+  };
+  if (typeof document !== "undefined") {
+    canvas.addEventListener("click", () => {
+      if (looker() && document.pointerLockElement !== canvas && !menu) canvas.requestPointerLock?.()?.catch?.(() => {});
+    });
+    window.addEventListener("mousemove", onLook);
+    window.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse") onLook(event);
+    });
+  }
   if (typeof document !== "undefined") {
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) window.addEventListener(type, onPointer);
     // Touches on the game are the pointer, not scrolling or zooming the page.
@@ -774,6 +800,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     if (!paused && !menu) accumulator += Math.min(MAX_FRAME_TIME, (now - last) / 1000);
     last = now;
     const pad = gamepads.poll();
+    padLook = pad.look;
     if (pad.mute) sounds.muted = !sounds.muted;
     pressed = touch && touch.held.size > 0 ? new Set([...pad.actions, ...touch.held]) : pad.actions;
     if (pad.pause) {
@@ -794,7 +821,11 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
       const all = tapped.size > 0 || pressed.size > 0 ? new Set([...held, ...pressed, ...tapped]) : held;
       const actions = suppressed.size === 0 ? all : new Set([...all].filter((action) => !suppressed.has(action)));
       const pointer = pointerInput();
-      return pointer ? withPointer(actions, pointer) : actions;
+      const frameInput = pointer ? withPointer(actions, pointer) : actions;
+      // The right stick turns 180°/s at full lean; the mouse's movement since the last step all at once.
+      const turn = { dx: lookTurn.dx + padLook.x * 180 * FIXED_DT, dy: lookTurn.dy + padLook.y * 180 * FIXED_DT };
+      lookTurn.dx = lookTurn.dy = 0;
+      return turn.dx !== 0 || turn.dy !== 0 ? withLook(frameInput, turn) : frameInput;
     };
     if (paused) {
       for (; pendingSteps > 0 && !crash && !loading; pendingSteps--) stepOnce(input());

@@ -16,8 +16,26 @@ export interface PointerInput {
   down: boolean;
 }
 
+/** How far to turn the view this frame, in degrees: dx right, dy down (v1.0 motion, `look`). */
+export interface LookInput {
+  dx: number;
+  dy: number;
+}
+
 /** One frame's input: the actions held, and the pointer when it is given (it stays where it was otherwise). */
-export type FrameInput = ReadonlySet<Action> & { readonly pointer?: PointerInput };
+export type FrameInput = ReadonlySet<Action> & { readonly pointer?: PointerInput; readonly look?: LookInput };
+
+/** The view turn a frame's input carries, if any. */
+export function lookOf(input: ReadonlySet<Action>): LookInput | undefined {
+  return (input as FrameInput).look;
+}
+
+/** An input set with a view turn on it (and the pointer it already had). A new set. */
+export function withLook(input: ReadonlySet<Action>, look: LookInput | undefined): FrameInput {
+  const set = withPointer(input, pointerOf(input)) as Set<Action> & { look?: LookInput };
+  if (look) set.look = look;
+  return set;
+}
 
 /** The pointer a frame's input carries, if any. */
 export function pointerOf(input: ReadonlySet<Action>): PointerInput | undefined {
@@ -55,6 +73,8 @@ export interface InputSegment {
   actions: ReadonlySet<Action>;
   frames: number;
   pointer?: PointerStep;
+  /** `look:dx,dy`: degrees to turn over the whole segment, spread evenly over its frames. */
+  look?: LookInput;
 }
 
 /** A tap without a duration holds the action for 0.1s. */
@@ -63,6 +83,7 @@ const TAP_FRAMES = 6;
 const DRAG_FRAMES = 18;
 const NOTHING: ReadonlySet<Action> = new Set();
 
+const LOOK_HELP = 'Look: "look:dx,dy" turns the view dx degrees right and dy down (in one frame), "look:90,0:0.5s" over half a second; held actions go first: "up+look:45,0:1s".';
 const POINTER_HELP = 'Pointer inputs: "click:x,y", "press:x,y", "move:x,y", "release", "drag:x1,y1>x2,y2:0.3s" (world px; "click:screen:x,y" for screen px, as ui is laid out).';
 
 /**
@@ -108,9 +129,19 @@ export class InputScript {
 
       const actions = new Set<Action>();
       let verb: PointerVerb | undefined;
+      let look: LookInput | undefined;
       const names = head.split("+").map((n) => n.trim());
       for (const [i, name] of names.entries()) {
         if (name === "wait") continue;
+        if (name === "look") {
+          if (i !== names.length - 1) throw new InputScriptError(`"look" must come last in "${token}", after the held actions, e.g. "up+look:45,0:1s".`);
+          const turn = rest.shift();
+          const parts = turn?.split(",").map((n) => n.trim()) ?? [];
+          const [dx, dy] = parts.map(Number);
+          if (parts.length !== 2 || parts.some((n) => n === "") || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new InputScriptError(`"${token}" needs how far to turn, "look:dx,dy" in degrees. ${LOOK_HELP}`);
+          look = { dx: dx!, dy: dy! };
+          continue;
+        }
         if ((POINTER_VERBS as readonly string[]).includes(name)) {
           if (i !== names.length - 1) throw new InputScriptError(`"${name}" must come last in "${token}", after the held actions, e.g. "right+${name}:100,200".`);
           verb = name as PointerVerb;
@@ -143,7 +174,7 @@ export class InputScript {
 
       if (rest.length > 1) throw new InputScriptError(`Invalid input "${token}". Use "action:duration", e.g. "right:1s". ${POINTER_HELP}`);
       const durationPart = rest[0];
-      let frames = verb === "drag" ? DRAG_FRAMES : verb ? 1 : TAP_FRAMES;
+      let frames = verb === "drag" ? DRAG_FRAMES : verb || look ? 1 : TAP_FRAMES;
       if (durationPart !== undefined) {
         try {
           frames = secondsToFrames(parseDuration(durationPart));
@@ -157,7 +188,7 @@ export class InputScript {
         pointer.hold = frames;
         frames = pointer.verb === "click" ? frames + 1 : frames + 2;
       }
-      segments.push({ actions, frames, ...(pointer ? { pointer } : {}) });
+      segments.push({ actions, frames, ...(pointer ? { pointer } : {}), ...(look ? { look } : {}) });
     }
     return new InputScript(segments);
   }
@@ -176,11 +207,19 @@ export class InputScript {
     if (start === undefined || frame < start) return NOTHING;
     const segment = this.segments[low]!;
     if (frame >= start + segment.frames) return NOTHING;
-    if (!this.usesPointer) return segment.actions;
+    const turn = segment.look ? { dx: segment.look.dx / segment.frames, dy: segment.look.dy / segment.frames } : undefined;
+    if (!this.usesPointer) return turn ? withLook(segment.actions, turn) : segment.actions;
     const before = this.pointers[low];
     const pointer = segment.pointer ? pointerAt(segment.pointer, segment.frames, frame - start, before) : before;
-    return pointer ? withPointer(segment.actions, pointer) : segment.actions;
+    const input = pointer ? withPointer(segment.actions, pointer) : segment.actions;
+    return turn ? withLook(input, turn) : input;
   }
+}
+
+/** How far a recorded frame's look turned, as input-script text: "look:dx,dy" (one frame). */
+export function lookSegment(look: LookInput): string {
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  return `look:${round(look.dx)},${round(look.dy)}`;
 }
 
 /** Splits on commas, keeping "x,y" together: a piece that starts with a number belongs to the one before. */
