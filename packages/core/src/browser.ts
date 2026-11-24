@@ -6,7 +6,7 @@ import { physicsEngineName } from "./engines.ts";
 import { drawDialogue } from "./dialogue-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
-import { InputScript, withLook, withPointer, type LookInput, type PointerInput } from "./input.ts";
+import { InputScript, withInput, type LookInput, type PointerInput } from "./input.ts";
 import { LABEL_HEIGHT, layoutLabels, type Label } from "./labels.ts";
 import { ParticleSystem } from "./particles.ts";
 import { pixelText } from "./pixelfont.ts";
@@ -821,11 +821,11 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
       const all = tapped.size > 0 || pressed.size > 0 ? new Set([...held, ...pressed, ...tapped]) : held;
       const actions = suppressed.size === 0 ? all : new Set([...all].filter((action) => !suppressed.has(action)));
       const pointer = pointerInput();
-      const frameInput = pointer ? withPointer(actions, pointer) : actions;
       // The right stick turns 180°/s at full lean; the mouse's movement since the last step all at once.
       const turn = { dx: lookTurn.dx + padLook.x * 180 * FIXED_DT, dy: lookTurn.dy + padLook.y * 180 * FIXED_DT };
       lookTurn.dx = lookTurn.dy = 0;
-      return turn.dx !== 0 || turn.dy !== 0 ? withLook(frameInput, turn) : frameInput;
+      const look = turn.dx !== 0 || turn.dy !== 0 ? turn : undefined;
+      return pointer || look ? withInput(actions, { pointer, look }) : actions;
     };
     if (paused) {
       for (; pendingSteps > 0 && !crash && !loading; pendingSteps--) stepOnce(input());
