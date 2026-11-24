@@ -214,12 +214,73 @@ describe("follow", () => {
     assert.equal(events(done, "arrive").length, 1);
   });
 
-  test("remove: true takes it away at the end (an enemy that got through)", () => {
-    const w = run(path({ speed: 200, remove: true }), "", 3);
+  test('end "remove" takes it away at the end (an enemy that got through)', () => {
+    const w = run(path({ speed: 200, end: "remove" }), "", 3);
     assert.equal(w.get("creep"), undefined);
     assert.equal(events(w, "arrive").length, 1);
   });
+test("points of its own, no track needed; end loop goes round and never arrives", () => {
+    const own = scene({ world: { gravity: 0 }, entities: [{ id: "g", components: { transform: { x: 0, y: 0 }, body: { type: "kinematic", width: 10, height: 10 }, follow: { path: [[0, 0], [100, 0]], speed: 50 } } }] });
+    const w = run(own, "", 3);
+    assert.ok(Math.abs(w.get("g")!.transform.x - 100) < 1e-6);
+    assert.equal((events(w, "arrive")[0] as { path: string }).path, "path");
+    const loop = scene({ world: { gravity: 0 }, entities: [{ id: "g", components: { transform: { x: 0, y: 0 }, body: { type: "kinematic", width: 10, height: 10 }, follow: { path: [[0, 0], [100, 0]], speed: 50, end: "loop" } } }] });
+    const l = run(loop, "", 3);
+    assert.equal(events(l, "arrive").length, 0);
+    assert.ok(Math.abs(l.get("g")!.transform.x - 50) < 1e-6, `x ${l.get("g")!.transform.x}`);
+  });
+
+  test('"to" walks around a wall to an entity (world.findPath), and arrives there', () => {
+    const s = scene({
+      world: { gravity: 0 },
+      entities: [
+        { id: "wall", components: { transform: { x: 300, y: 270 }, body: { type: "static", width: 40, height: 400 } } },
+        { id: "base", components: { transform: { x: 500, y: 270 } } },
+        { id: "creep", components: { transform: { x: 100, y: 270 }, body: { type: "kinematic", width: 20, height: 20 }, follow: { to: "base", speed: 200, end: "remove" } } },
+      ],
+    });
+    let crossedWall = false;
+    const w = new World(s);
+    simulate(w, InputScript.parse(""), 600, (x) => {
+      const c = x.get("creep");
+      if (c && Math.abs(c.transform.x - 300) < 30 && Math.abs(c.transform.y - 270) < 200) crossedWall = true;
+    });
+    assert.equal(crossedWall, false, "it went around, not through");
+    assert.equal((events(w, "arrive")[0] as { path: string } | undefined)?.path, "base");
+    assert.equal(w.get("creep"), undefined);
+  });
+
+  test("a dynamic follower in a side view walks along x and falls; saved bit for bit", () => {
+    const s = scene({
+      entities: [
+        { id: "ground", components: { transform: { x: 480, y: 520 }, body: { type: "static", width: 960, height: 40 } } },
+        { id: "walker", components: { transform: { x: 100, y: 400 }, body: { type: "dynamic", width: 20, height: 30 }, follow: { path: [[100, 300], [600, 300]], speed: 100 } } },
+      ],
+    });
+    const w = run(s, "", 2);
+    const walker = w.get("walker")!;
+    assert.ok(walker.body!.grounded && Math.abs(walker.transform.x - 300) < 1, `at ${walker.transform.x}, ${walker.transform.y}`);
+    const a = new World(s);
+    for (let i = 0; i < 40; i++) a.step(new Set());
+    const save = a.save();
+    for (let i = 0; i < 200; i++) a.step(new Set());
+    const first = JSON.stringify(a.snapshot()) + JSON.stringify(a.events);
+    a.restore(save);
+    for (let i = 0; i < 200; i++) a.step(new Set());
+    assert.equal(JSON.stringify(a.snapshot()) + JSON.stringify(a.events), first);
+  });
+
+  test("check: paths of points, a missing target, a static follower", () => {
+    const codes = (follow: Record<string, unknown>, type = "kinematic") => validateScene({ entities: [{ id: "f", components: { transform: { x: 0, y: 0 }, body: { type, width: 10, height: 10 }, follow } }] }).diagnostics.map((d) => d.code);
+    assert.ok(codes({ to: "nobody" }).includes("E_FOLLOW_TO"));
+    assert.ok(codes({ path: [[0, 0, 0]] }).includes("E_FOLLOW_PATH"));
+    assert.ok(codes({ path: 7 }).includes("E_INVALID_FIELD") || codes({ path: 7 }).some((c) => c.startsWith("E_")));
+    assert.ok(codes({}).includes("W_FOLLOW_NOWHERE"));
+    assert.ok(codes({ path: [[0, 0], [5, 5]] }, "static").includes("E_FOLLOW_NEEDS_MOVING_BODY"));
+    assert.deepEqual(codes({ path: [[0, 0], [5, 5]] }).filter((c) => c.startsWith("E_")), []);
+  });
 });
+
 
 describe("motion check", () => {
   const codes = (raw: unknown) => validateScene(raw).diagnostics.map((d) => d.code);

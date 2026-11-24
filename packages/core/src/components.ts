@@ -15,6 +15,8 @@ export type FieldSpec =
   | { type: "strings"; default?: string[]; description: string }
   /** A list of JSON objects, checked by the component's own rules (dialogue lines). */
   | { type: "list"; default?: Record<string, unknown>[]; description: string }
+  /** A path: an entity's id (a track) or a list of points [[x, y], ...]. */
+  | { type: "path"; default?: string; description: string }
   /** Degrees: a number in 2D, { "x", "y", "z" } in 3D. */
   | { type: "rotation"; default?: number; description: string }
   /** A direction: degrees in 2D, an { "x", "y", "z" } vector in 3D. */

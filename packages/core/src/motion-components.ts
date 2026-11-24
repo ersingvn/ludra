@@ -55,13 +55,14 @@ export const MOTION_COMPONENTS = {
   },
   follow: {
     description:
-      'Moves the entity along a track\'s points at a steady speed (by velocity, so a kinematic body carries what stands on it): tower-defense enemies, trains, rails, a patrol on a curve. On an open path (loop false) it stops at the end and fires "arrive" (and is removed with remove: true). Needs a track (laps 0 makes it a plain path).',
+      'Walks a path at a steady speed: a track\'s points (by its id), points of its own, or around walls to an entity ("to", by world.findPath from where it starts). Tower-defense creeps, guards on a route, trains, rails. It moves by velocity, so a kinematic body carries what stands on it; a dynamic one bumps into things (and in a side view with gravity walks along x and falls on its own). At the end it fires "arrive" and stops, goes round again (end "loop"), or is removed (end "remove": it got through). In 3D it faces where it walks. Spawners and waves give their spawns a follow with their "path".',
     requires: ["transform"],
     fields: {
-      path: { type: "string", default: "", description: "Id of the track or path to follow. Empty = the first one." },
-      speed: { type: "number", min: 0, default: 80, description: "px/s along the path (3D: m/s)." },
+      path: { type: "path", default: "", description: 'A track\'s id ("lane"), or world points [[x, y], ...] (3D: [x, y, z]) to walk through in order. "" with no "to" = the first track.' },
+      to: { type: "string", default: "", description: 'Instead of a path: walk around walls to this entity (where it stands at the start), e.g. "base".' },
+      speed: { type: "number", min: 0, default: 80, description: "px/s along the path (3D: m/s; default there 3)." },
       start: { type: "number", min: 0, default: 0, description: "How far along the path it starts, px (m)." },
-      remove: { type: "boolean", default: false, description: "Removed when it reaches the end of an open path." },
+      end: { type: "enum", values: ["stop", "loop", "remove"], default: "stop", description: 'At the end: stop there, go round again (an open path closes back to its first point), or be removed (an enemy that got through). Each end but "loop" fires "arrive".' },
     },
   },
   beat: {

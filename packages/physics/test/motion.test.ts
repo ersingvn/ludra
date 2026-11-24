@@ -176,3 +176,13 @@ describe("flight", () => {
     restoresExactly(() => new World(s), "up:0.5s, right+jump:1s, look:20,-10:0.5s, action:1s", 60, 240);
   });
 });
+
+describe("follow in 3D", () => {
+  test("walks points on the ground at 3 m/s by default, facing where it goes; saved bit for bit", () => {
+    const s = scene3D([{ id: "creep", components: { transform: { x: 0, y: 0.5, z: 0 }, body: { type: "kinematic", width: 0.8, height: 1 }, follow: { path: [[0, 0.5, 0], [6, 0.5, 0], [6, 0.5, -6]] } } }]);
+    const c = run(s, "", 1).get("creep")!;
+    assert.ok(Math.abs(c.transform.x - 3) < 1e-6, `x ${c.transform.x}`);
+    assert.ok(Math.abs(c.transform.rotationY + 90) < 1e-6, `facing +x: ${c.transform.rotationY}`);
+    restoresExactly(() => new World(s), "", 60, 300);
+  });
+});

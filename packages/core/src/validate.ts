@@ -776,6 +776,11 @@ function checkField(spec: FieldSpec, value: unknown): string | undefined {
       return isObject(value) && Object.entries(value).every(([k, v]) => ["x", "y", "z"].includes(k) && typeof v === "number" && Number.isFinite(v))
         ? undefined
         : `must be degrees: a number in 2D, or { "x": 0, "y": 45, "z": 0 } in 3D, got ${describe(value)}.`;
+    case "path":
+      if (typeof value === "string") return undefined;
+      return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
+        ? undefined
+        : `must be a track's id or a list of points like [[100, 200], [400, 200]], got ${describe(value)}.`;
     case "points":
       return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
         ? undefined

@@ -108,13 +108,21 @@ export function validateMotion(entities: readonly unknown[], is3D: boolean, erro
     const follow = isObject(c.follow) ? c.follow : undefined;
     if (follow) {
       const wanted = typeof follow.path === "string" ? follow.path : "";
-      if (wanted && !tracks.has(wanted)) {
-        error("E_FOLLOW_PATH", `${path}.components.follow.path`, `Entity ${label} follows "${wanted}", which isn't an entity with a "track".`, tracks.size > 0 ? `Paths: ${[...tracks.keys()].join(", ")}.` : 'Add an entity with "track": { "points": [[x, y], ...], "laps": 0, "loop": false }.');
-      } else if (!wanted && tracks.size === 0) {
-        error("E_FOLLOW_PATH", `${path}.components.follow`, `Entity ${label} has "follow" but there is no path to follow.`, 'Add an entity with "track": { "points": [[x, y], ...], "laps": 0, "loop": false }.');
+      const points = Array.isArray(follow.path) ? follow.path : undefined;
+      const to = typeof follow.to === "string" ? follow.to : "";
+      if (body && bodyType === "static") {
+        error("E_FOLLOW_NEEDS_MOVING_BODY", `${path}.components.body.type`, `Entity ${label} has "follow" but a static body, so it can't walk.`, 'Use "type": "kinematic" (it glides along the path) or "dynamic" (it bumps into things).');
       }
-      if (body && bodyType === "dynamic" && !is3D) {
-        warn("W_FOLLOW_DYNAMIC", `${path}.components.body.type`, `Entity ${label} follows a path with a dynamic body, so gravity and bumps pull it off the line.`, 'Use "type": "kinematic" for things that run on a path.');
+      if (points && points.some((p) => !Array.isArray(p) || p.length !== (is3D ? 3 : 2))) {
+        error("E_FOLLOW_PATH", `${path}.components.follow.path`, `The path of entity ${label} must be ${is3D ? "[x, y, z] points in metres" : "[x, y] points in px"}.`, is3D ? "[[0, 0, 0], [0, 0, -20]]" : "[[100, 200], [400, 200]]");
+      }
+      if (wanted && !tracks.has(wanted)) {
+        error("E_FOLLOW_PATH", `${path}.components.follow.path`, `Entity ${label} follows "${wanted}", which isn't an entity with a "track".`, tracks.size > 0 ? `Paths: ${[...tracks.keys()].join(", ")}.` : 'Give it points ("path": [[x, y], ...]) or add an entity with "track": { "points": [[x, y], ...], "laps": 0, "loop": false }.');
+      } else if (!wanted && !(points && points.length > 0) && !to && tracks.size === 0) {
+        warn("W_FOLLOW_NOWHERE", `${path}.components.follow`, `Entity ${label} has "follow" with no "path" and no "to", so it stands still.`, 'Give it "path": [[x, y], ...], a track\'s id, or "to": "<entity id>". (A spawner\'s or a wave\'s "path" gives one to what it spawns.)');
+      }
+      if (to && !entities.some((other) => isObject(other) && other.id === to)) {
+        error("E_FOLLOW_TO", `${path}.components.follow.to`, `Entity ${label} walks to "${to}", which doesn't exist.`, "Use another entity's id, e.g. the base it attacks.");
       }
     }
   });

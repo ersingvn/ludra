@@ -4,6 +4,7 @@
  * patrol on a curve); `driver` (vehicle.ts) steers a vehicle around it. Everything here is plain
  * arithmetic on the entities, so it is deterministic and saved with them.
  */
+import { atan2 } from "./dmath.ts";
 import { FIXED_DT } from "./time.ts";
 import type { Entity } from "./world.ts";
 
@@ -53,19 +54,23 @@ export interface TrackState extends Track {
 }
 
 export interface Follow {
-  /** Id of the track (or path) to follow. "" = the first one. */
-  path: string;
+  /** A track's id, or the points themselves ([[x, y], ...], [x, y, z] in 3D). "" (with no `to`) = the first track. */
+  path: string | number[][];
+  /** Instead of a path: walk around walls to this entity, by world.findPath from where it starts. */
+  to: string;
   speed: number;
   /** Where along the path it starts, in px (m). */
   start: number;
-  /** Removed when it reaches the end of an open path (an enemy that got through). */
-  remove: boolean;
+  /** At the end: stop there, go round again, or be removed (an enemy that got through). */
+  end: "stop" | "loop" | "remove";
 }
 
 export interface FollowState extends Follow {
   /** How far along the path it is. */
   along: number;
   arrived: boolean;
+  /** The way `to` found, worked out on its first frame (saved, so a restored world walks the same way). */
+  found?: number[][];
 }
 
 export const TRACK_WIDTH_2D = 160;
@@ -314,44 +319,94 @@ function placeRacers(t: TrackState, racers: Entity[], is3D: boolean): void {
 
 export type FollowEvent = { type: "arrive"; entity: string; path: string; x: number; y: number; z?: number };
 
-/** Moves `follow` entities along their path by velocity, so physics carries them (and whoever rides). */
-export function updateFollowers(host: { entities: readonly Entity[]; dimensions: 2 | 3; emit(event: FollowEvent): void; remove(e: Entity): void }): void {
+export interface FollowHost {
+  entities: readonly Entity[];
+  dimensions: 2 | 3;
+  gravity: number;
+  emit(event: FollowEvent): void;
+  remove(e: Entity): void;
+  /** world.findPath for a walker of `size` from its center, or undefined when there is no way. */
+  findPath(from: Entity, to: Entity): { x: number; y: number; z?: number }[] | undefined;
+}
+
+/** The points a follower walks, and what to call them in its "arrive" event; undefined while it has none. */
+function followPoints(host: FollowHost, e: Entity, f: FollowState): { points: number[][]; loop: boolean; name: string } | undefined {
+  const is3D = host.dimensions === 3;
+  if (Array.isArray(f.path) && f.path.length > 0) {
+    // A path of its own starts where the entity stands when its first point is somewhere else.
+    return { points: f.path, loop: false, name: "path" };
+  }
+  if (f.to) {
+    if (!f.found) {
+      const target = host.entities.find((x) => x.id === f.to);
+      const way = target ? host.findPath(e, target) : undefined;
+      const here = is3D ? [e.transform.x, e.transform.y, e.transform.z] : [e.transform.x, e.transform.y];
+      f.found = [here, ...(way ?? []).map((p) => (is3D ? [p.x, p.y, p.z ?? 0] : [p.x, p.y]))];
+    }
+    return f.found.length > 1 ? { points: f.found, loop: false, name: f.to } : undefined;
+  }
+  const id = typeof f.path === "string" ? f.path : "";
+  const track = id ? host.entities.find((x) => x.id === id && x.track) : host.entities.find((x) => x.track);
+  return track?.track && track.track.points.length > 0 ? { points: track.track.points, loop: track.track.loop, name: track.id } : undefined;
+}
+
+/**
+ * Moves `follow` entities along their path by velocity, so physics carries them (and whoever rides a
+ * kinematic one). A dynamic body pulled by gravity in a side view walks along x and falls on its own.
+ * One blocked by a wall goes on from where it really is, instead of being dragged through.
+ */
+export function updateFollowers(host: FollowHost): void {
   const is3D = host.dimensions === 3;
   for (const e of [...host.entities]) {
     const f = e.follow;
     const b = e.body;
-    if (!f || e.removed) continue;
-    const path = f.path ? host.entities.find((x) => x.id === f.path && x.track) : host.entities.find((x) => x.track);
-    if (!path?.track || path.track.points.length < 1) continue;
-    const shape = pathShape(path.track.points, path.track.loop, is3D);
+    if (!f || e.removed || (b && b.type === "static")) continue;
+    const way = followPoints(host, e, f);
+    if (!way) continue;
+    const shape = pathShape(way.points, way.loop || f.end === "loop", is3D);
+    const level = !!b && b.type === "dynamic" && !is3D && host.gravity > 0;
+    const falls = !!b && b.type === "dynamic" && (level || is3D);
+    const halt = () => {
+      if (!b) return;
+      b.vx = 0;
+      b.vz = 0;
+      if (!falls) b.vy = 0;
+    };
     if (f.arrived) {
-      if (b) {
-        b.vx = 0;
-        b.vz = 0;
-        if (b.type !== "dynamic" || is3D === false) b.vy = 0;
-      }
+      halt();
       continue;
     }
+    if (b && b.type === "dynamic" && f.along > 0) {
+      // Where it really got to (a wall, a push): no further along than it is.
+      const real = nearestOnPath(shape, e.transform, is3D).along;
+      if (real < f.along && !(shape.loop && f.along - real > shape.length / 2)) f.along = real;
+    }
     f.along += f.speed * FIXED_DT;
-    if (!shape.loop && f.along >= shape.length) {
-      f.along = shape.length;
-      f.arrived = true;
+    let arrived = false;
+    if (f.along >= shape.length) {
+      // "loop" goes round again (an open path closes back to its first point); otherwise it is there.
+      if (f.end === "loop" && shape.length > 0) f.along -= shape.length;
+      else {
+        f.along = shape.length;
+        arrived = true;
+      }
     }
     const p = pointAlong(shape, f.along, is3D);
-    if (b && b.type !== "static") {
+    if (b) {
       b.vx = (p.x - e.transform.x) / FIXED_DT;
-      if (is3D) {
-        b.vz = (p.z - e.transform.z) / FIXED_DT;
-        if (b.type === "kinematic") b.vy = (p.y - e.transform.y) / FIXED_DT;
-      } else b.vy = (p.y - e.transform.y) / FIXED_DT;
+      if (!level) b.vy = is3D && falls ? b.vy : (p.y - e.transform.y) / FIXED_DT;
+      if (is3D) b.vz = (p.z - e.transform.z) / FIXED_DT;
+      // Faces where it walks, like a hunter.
+      if (is3D && (p.dx !== 0 || p.dy !== 0)) e.transform.rotationY = (atan2(-p.dx, -p.dy) * 180) / Math.PI;
     } else {
       e.transform.x = p.x;
       e.transform.y = p.y;
       e.transform.z = p.z;
     }
-    if (f.arrived) {
-      host.emit({ type: "arrive", entity: e.id, path: path.id, ...(is3D ? { x: p.x, y: p.y, z: p.z } : { x: p.x, y: p.y }) });
-      if (f.remove) host.remove(e);
+    if (arrived) {
+      f.arrived = true;
+      host.emit({ type: "arrive", entity: e.id, path: way.name, ...(is3D ? { x: p.x, y: p.y, z: p.z } : { x: p.x, y: p.y }) });
+      if (f.end === "remove") host.remove(e);
     }
   }
 }

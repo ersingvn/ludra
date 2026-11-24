@@ -569,7 +569,14 @@ export class World {
     if (this.over) return;
     this.updatePatrols();
     this.updateChases();
-    updateFollowers({ entities: this.entities, dimensions: this.dimensions, emit: (event) => this.emit(event), remove: (e) => this.remove(e) });
+    updateFollowers({
+      entities: this.entities,
+      dimensions: this.dimensions,
+      gravity: this.gravity,
+      emit: (event) => this.emit(event),
+      remove: (e) => this.remove(e),
+      findPath: (from, to) => this.walkerPath(from, to),
+    });
     this.updateTweens();
     this.physics.step(this.physicsHost);
     this.updateCameras();
@@ -754,6 +761,7 @@ export class World {
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
     }
+    if (entity.follow && this.dimensions === 3 && (def.components.follow as Record<string, unknown>).speed === undefined) entity.follow.speed = 3;
     if (entity.flight && entity.body) {
       // Its speed and turns are the flight's own; physics only stops it on what it hits.
       entity.body.gravityScale = 0;
@@ -1487,6 +1495,17 @@ export class World {
     }
   }
 
+  /** A way for an entity's body around the walls to another entity, as a hunter finds it. */
+  private walkerPath(from: Entity, to: Entity): { x: number; y: number; z?: number }[] | undefined {
+    const b = from.body;
+    if (this.dimensions === 3) {
+      const size = b ? Math.max(b.width, b.depth > 0 ? b.depth : b.width) : 0.8;
+      return this.findPath3D(from.transform, to.transform, size, b?.height ?? 1.8, defaultCell(size, true));
+    }
+    const size = b ? Math.max(b.width, b.height) : 24;
+    return findPath(this.navGrid(defaultCell(size, false), size / 2), from.transform, to.transform);
+  }
+
   /** Planes and ships: the keys and the look input fly them. */
   private updateFlight(input: ReadonlySet<Action>): void {
     for (const e of this.entities) if (e.flight && e.body && !e.removed) fly(e, input, this.gravity);
@@ -2046,7 +2065,7 @@ function createEntity(def: EntityDef): Entity {
   if (c.track) entity.track = { ...resolveComponent<TrackState>("track", c.track), racers: {}, finishers: 0 };
   if (c.follow) {
     const f = resolveComponent<FollowState>("follow", c.follow);
-    entity.follow = { ...f, along: f.start, arrived: false };
+    entity.follow = { ...f, path: Array.isArray(f.path) ? f.path.map((p) => [...p]) : f.path, along: f.start, arrived: false };
   }
   if (entity.platformer || entity.topdown || entity.character || entity.flight || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
   if (c.collectible) entity.collectible = resolveComponent<Collectible>("collectible", c.collectible);
