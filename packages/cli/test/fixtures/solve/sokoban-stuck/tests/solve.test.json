@@ -1,0 +1,9 @@
+{
+  "tests": [
+    {
+      "name": "the crate starts in a corner, so the target can't be reached",
+      "inputs": "left:1f, wait:6f, left:1f, wait:6f, up:1f, wait:6f",
+      "assert": ["won == false"]
+    }
+  ]
+}

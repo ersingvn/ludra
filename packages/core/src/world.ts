@@ -75,6 +75,31 @@ import {
   type Pile,
   type UIElement,
 } from "./ui.ts";
+import {
+  cellAt,
+  cellCenter,
+  endTurn,
+  fall,
+  findMatches,
+  freeCell,
+  fullRows,
+  isWall,
+  moversAt,
+  newGridState,
+  placeMover,
+  resolveGrid,
+  resolveTurns,
+  scriptedStep,
+  swap,
+  undo,
+  updateGrid,
+  type GridDef,
+  type GridHost,
+  type GridMove,
+  type GridMoveState,
+  type GridState,
+  type TurnsDef,
+} from "./grid.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
 import { at, feet, type PhysicsEngine, type PhysicsHost } from "./physics.ts";
 import { FIXED_DT } from "./time.ts";
@@ -176,6 +201,10 @@ export interface Entity {
   card?: Card;
   /** Where a pile of cards lies. */
   pile?: Pile;
+  /** Moves a cell at a time on the scene's grid. */
+  gridMove?: GridMoveState;
+  /** A cell that wants a pushable mover on it (sokoban). */
+  gridTarget?: Record<string, never>;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -226,6 +255,14 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "command"; entity: string; ids: string[] }
   /** A card went from one pile to another (`from` null when it was in none). */
   | { type: "deal"; entity: string; from: string | null; to: string }
+  /** A gridMove went to a cell; something was pushed (`by` pushed it); a mover was stopped by a solid one (`other`). */
+  | { type: "move"; entity: string; col: number; row: number }
+  | { type: "push"; entity: string; by: string; col: number; row: number }
+  | { type: "bump"; entity: string; other: string }
+  /** world.undo() or the undo key took a move back (`moves`: the count now). */
+  | { type: "undo"; entity: string; moves: number }
+  /** A new turn began (scene `turns`). */
+  | { type: "turn"; entity: string; turn: number }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
 );
@@ -302,6 +339,9 @@ export interface WorldSnapshot {
   /** Card piles (card ids, bottom first) in a scene with cards, and the selection while something is selected. */
   piles?: Record<string, string[]>;
   selected?: string[];
+  /** Grid games: moves made, and turns played when the scene has turns. */
+  moves?: number;
+  turn?: number;
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -366,6 +406,7 @@ export interface WorldSave {
     pointer: PointerState;
     pointerInput: PointerInput | undefined;
     interaction: InteractionState;
+    gridState: GridState;
   };
 }
 
@@ -455,6 +496,10 @@ export class World {
   private pointerInput: PointerInput | undefined;
   /** Clicks, drags, the selection and card piles (see ui.ts). Read it; change it through the script API. */
   interaction: InteractionState = newInteraction();
+  /** The scene's grid, when it has one (or has gridMove things), its turns, and moves, turn and undo history. */
+  gridDef: GridDef | undefined;
+  readonly turns: TurnsDef | undefined;
+  gridState: GridState = newGridState();
   private readonly prefabs: Record<string, { components: Record<string, Record<string, unknown>> }>;
   private readonly reached = new Set<string>();
   /** Moves bodies; gameplay below only talks to it through velocities, grounded and overlaps. */
@@ -487,6 +532,8 @@ export class World {
     this.background = scene.world?.background ?? "#1d2333";
     this.seed = scene.world?.seed ?? 1;
     this.view = options.view ?? { width: 960, height: 540 };
+    this.turns = resolveTurns(scene.turns);
+    if (scene.grid || scene.turns || scene.entities.some((e) => e.components.gridMove)) this.gridDef = resolveGrid(scene.grid, this);
     this.scripts = options.scripts;
     this.prefabs = scene.prefabs ?? {};
     this.score = options.carry?.score ?? 0;
@@ -570,6 +617,7 @@ export class World {
     this.updatePlatformers(input, pressed);
     this.updateCharacters(input, pressed);
     this.updateTopdown(input);
+    if (this.gridDef) updateGrid(this.gridHost(), input, pressed);
     this.updateScripts(input, pressed);
     if (this.over) return;
     this.updatePatrols();
@@ -618,6 +666,7 @@ export class World {
       ...(Object.keys(this.items).length > 0 ? { items: { ...this.items } } : {}),
       ...(Object.keys(this.flags).length > 0 ? { flags: { ...this.flags } } : {}),
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
+      ...(this.gridDef ? { moves: this.gridState.moves, ...(this.turns ? { turn: this.gridState.turn } : {}) } : {}),
       ...(Object.keys(this.interaction.piles).length > 0 ? { piles: JSON.parse(JSON.stringify(this.interaction.piles)) as Record<string, string[]> } : {}),
       ...(this.interaction.selected.length > 0 ? { selected: [...this.interaction.selected] } : {}),
       ...(this.pointer.present ? { pointer: { x: this.pointer.x, y: this.pointer.y, down: this.pointer.down, ...(this.pointer.over ? { over: this.pointer.over } : {}) } } : {}),
@@ -667,6 +716,7 @@ export class World {
         pointer: { ...this.pointer },
         pointerInput: this.pointerInput ? { ...this.pointerInput } : undefined,
         interaction: cloneInteraction(this.interaction),
+        gridState: JSON.parse(JSON.stringify(this.gridState)) as GridState,
       },
     };
   }
@@ -705,6 +755,95 @@ export class World {
     Object.assign(this.pointer, s.pointer);
     this.pointerInput = s.pointerInput ? { ...s.pointerInput } : undefined;
     this.interaction = cloneInteraction(s.interaction);
+    this.gridState = JSON.parse(JSON.stringify(s.gridState)) as GridState;
+  }
+
+  private gridView: GridHost | undefined;
+
+  /** What grid.ts needs of the world. */
+  private gridHost(): GridHost {
+    if (this.gridView) return this.gridView;
+    const world = this;
+    this.gridView = {
+      get entities() {
+        return world.entities;
+      },
+      get grid() {
+        return (world.gridDef ??= resolveGrid(undefined, world));
+      },
+      turns: this.turns,
+      get state() {
+        return world.gridState;
+      },
+      get: (id) => world.get(id),
+      event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: 0, y: 0 }), ...extra } as EventPayload),
+      win: (by) => {
+        if (world.won) return;
+        world.won = true;
+        world.emit({ type: "win", entity: by?.id ?? "grid", goal: "grid", ...(by ? world.at(by) : { x: 0, y: 0 }) });
+      },
+      random: () => world.random(),
+    };
+    return this.gridView;
+  }
+
+  /** world.grid for scripts. */
+  private gridApi(): ScriptWorld["grid"] {
+    const world = this;
+    const host = () => world.gridHost();
+    const mover = (target: ScriptEntity | string, what: string) => {
+      const e = world.resolve(target);
+      if (!e?.gridMove) throw world.misuse(`world.grid.${what}: ${typeof target === "string" ? `"${target}"` : "that entity"} has no gridMove component.`);
+      return e;
+    };
+    const handles = (list: readonly Entity[]) => list.map((e) => world.handle(e));
+    return {
+      get cell() {
+        return host().grid.cell;
+      },
+      get columns() {
+        return host().grid.columns;
+      },
+      get rows() {
+        return host().grid.rows;
+      },
+      get moves() {
+        return world.gridState.moves;
+      },
+      cellOf: (target) => {
+        const e = world.resolve(target);
+        if (!e) return undefined;
+        return e.gridMove ? { col: e.gridMove.col, row: e.gridMove.row } : cellAt(host().grid, e.transform.x, e.transform.y);
+      },
+      toCell: (x, y) => cellAt(host().grid, x, y),
+      center: (col, row) => cellCenter(host().grid, col, row),
+      at: (col, row) => handles(moversAt(world.entities, col, row)),
+      free: (col, row) => freeCell(host(), col, row),
+      wall: (col, row) => isWall(host(), col, row),
+      move: (target, dx, dy) => {
+        world.guard("world.grid.move");
+        if (![dx, dy].every((v) => Number.isInteger(v)) || Math.abs(dx) + Math.abs(dy) !== 1) throw world.misuse("world.grid.move moves one cell: dx, dy is one of 1,0 / -1,0 / 0,1 / 0,-1.");
+        return scriptedStep(host(), mover(target, "move"), dx, dy);
+      },
+      place: (target, col, row) => {
+        world.guard("world.grid.place");
+        const e = mover(target, "place");
+        const c = cellCenter(host().grid, col, row);
+        Object.assign(e.gridMove!, { col, row, glide: 0, glideFrames: 0, fromX: c.x, fromY: c.y });
+        e.transform.x = c.x;
+        e.transform.y = c.y;
+      },
+      swap: (a, b) => {
+        world.guard("world.grid.swap");
+        return swap(host(), mover(a, "swap"), mover(b, "swap"));
+      },
+      matches: (min = 3) => findMatches(world.entities, min).map(handles),
+      fall: () => {
+        world.guard("world.grid.fall");
+        return fall(host());
+      },
+      fullRows: () => fullRows(host()),
+    };
   }
 
   private interactionView: InteractionHost | undefined;
@@ -823,6 +962,10 @@ export class World {
 
   private createEntity(def: EntityDef): Entity {
     const entity = createEntity(def);
+    if (def.components.gridMove) {
+      this.gridDef ??= resolveGrid(undefined, this);
+      entity.gridMove = placeMover(entity, resolveComponent<GridMove>("gridMove", def.components.gridMove), this.gridDef);
+    }
     if (entity.chase && this.dimensions === 3) {
       // The defaults are pixels; a 3D world is in metres. A hunter left at 120 m/s would teleport.
       const given = (def.components.chase ?? {}) as Record<string, unknown>;
@@ -1210,6 +1353,20 @@ export class World {
       deck: (name) => {
         if (typeof name !== "string" || name === "") throw world.misuse('world.deck needs a pile name, e.g. world.deck("draw").');
         return world.pileApi(name);
+      },
+      get grid() {
+        return world.gridDef ? world.gridApi() : undefined;
+      },
+      get turn() {
+        return world.gridState.turn;
+      },
+      undo: () => {
+        world.guard("world.undo");
+        return world.gridDef ? undo(world.gridHost()) : false;
+      },
+      endTurn: () => {
+        world.guard("world.endTurn");
+        endTurn(world.gridHost());
       },
       get pointer() {
         const p = world.pointer;
@@ -2132,6 +2289,7 @@ function createEntity(def: EntityDef): Entity {
   if (c.ui) entity.ui = resolveComponent<UIElement>("ui", c.ui);
   if (c.card) entity.card = { ...resolveComponent<Card>("card", c.card), order: 0 };
   if (c.pile) entity.pile = resolveComponent<Pile>("pile", c.pile);
+  if (c.gridTarget) entity.gridTarget = {};
   if (c.tween) {
     entity.tweens = (Array.isArray(c.tween) ? c.tween : [c.tween]).map((t) => {
       const spec = resolveComponent<Tween>("tween", t as Record<string, unknown>);

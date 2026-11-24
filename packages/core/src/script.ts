@@ -131,6 +131,14 @@ export interface ScriptWorld {
    * every run: world.deck("draw").shuffle(); world.deck("draw").draw("hand", 5).
    */
   deck(name: string): ScriptPile;
+  /** The scene's grid (scene "grid", or gridMove things): cells, moves, match and fall helpers. Undefined without one. */
+  readonly grid: ScriptGrid | undefined;
+  /** Turns played so far (scene "turns"). */
+  readonly turn: number;
+  /** Takes back the last grid move (puzzles): every gridMove jumps back. Fires "undo". False when there's nothing to undo. */
+  undo(): boolean;
+  /** Ends the player's turn: every gridMove with ai takes its steps. Fires "turn". */
+  endTurn(): void;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */
   all(component?: string): ScriptEntity[];
@@ -218,6 +226,39 @@ export interface ScriptPile {
   put(card: ScriptEntity | string, at?: number): void;
   /** The pile any card is in. */
   pileOf(card: ScriptEntity | string): string | undefined;
+}
+
+/** The scene grid as scripts see it. Cells are { col, row } from the top-left; a step is one cell. */
+export interface ScriptGrid {
+  readonly cell: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** Moves the player has made (undone ones taken off). */
+  readonly moves: number;
+  /** The cell an entity is in (a gridMove's own cell, else the one its centre is over). */
+  cellOf(entity: ScriptEntity | string): { col: number; row: number } | undefined;
+  /** The cell a point is in, e.g. world.grid.toCell(world.pointer.x, world.pointer.y). */
+  toCell(x: number, y: number): { col: number; row: number };
+  /** The px centre of a cell. */
+  center(col: number, row: number): { x: number; y: number };
+  /** The gridMove things in a cell. */
+  at(col: number, row: number): ScriptEntity[];
+  /** No wall and no solid gridMove there, and inside the grid. */
+  free(col: number, row: number): boolean;
+  /** A wall (a static solid body, tilemap tiles included) or outside the grid. */
+  wall(col: number, row: number): boolean;
+  /** One step, with the same rules as a key (push, slide, walls) and undoable. False when blocked. */
+  move(entity: ScriptEntity | string, dx: number, dy: number): boolean;
+  /** Puts a gridMove in a cell at once. */
+  place(entity: ScriptEntity | string, col: number, row: number): void;
+  /** Swaps two gridMove things' cells (match-3), gliding. */
+  swap(a: ScriptEntity | string, b: ScriptEntity | string): boolean;
+  /** Runs of `min` (default 3) or more of the same gridMove kind in a row or column; touching runs are one group. */
+  matches(min?: number): ScriptEntity[][];
+  /** Gravity per column: every non-player gridMove with a kind falls to the lowest free cell. Returns how many moved. */
+  fall(): number;
+  /** Rows whose every open cell holds a gridMove (falling blocks clear them), top to bottom. */
+  fullRows(): number[];
 }
 
 export interface ScriptPointer {

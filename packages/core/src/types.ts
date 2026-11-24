@@ -4,7 +4,7 @@ export type Action = "left" | "right" | "up" | "down" | "jump" | "action";
 
 export const ACTIONS: readonly Action[] = ["left", "right", "up", "down", "jump", "action"];
 
-export const EVENT_TYPES = ["jump", "land", "collect", "die", "stomp", "win", "bounce", "checkpoint", "gameover", "goto", "spot", "giveup", "saved", "cleared", "pickup", "unlock", "locked", "talk", "say", "choose", "endtalk", "click", "hover", "drag", "drop", "select", "command", "deal"] as const;
+export const EVENT_TYPES = ["jump", "land", "collect", "die", "stomp", "win", "bounce", "checkpoint", "gameover", "goto", "spot", "giveup", "saved", "cleared", "pickup", "unlock", "locked", "talk", "say", "choose", "endtalk", "click", "hover", "drag", "drop", "select", "command", "deal", "move", "push", "bump", "undo", "turn"] as const;
 export type GameEventType = (typeof EVENT_TYPES)[number];
 
 /** What happens visually and audibly when a game event fires. See `EFFECT_FIELDS`. */
@@ -101,6 +101,10 @@ export interface SceneDef {
   music?: string | MusicDef;
   /** 3D only: the sky, fog and how light turns into pixels. */
   environment?: EnvironmentDef;
+  /** A grid for gridMove things: `{ "cell": 40 }` (and x, y, columns, rows, undo). See `ludra components grid`. */
+  grid?: { cell?: number; x?: number; y?: number; columns?: number; rows?: number; undo?: "none" | "action" | "jump" };
+  /** Turn by turn: the player moves, then every gridMove with ai steps. `{ "steps": 1, "wait": "action" }`. */
+  turns?: { steps?: number; wait?: "none" | "action" | "jump" };
   /**
    * Entity templates by name. Entities use one with `"prefab": "<name>"` and override
    * components; scripts spawn them with `world.spawn({ prefab: "<name>" })`. The CLI

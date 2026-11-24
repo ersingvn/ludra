@@ -10,7 +10,7 @@ type Operator = (typeof OPERATORS)[number];
 const ENTITY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "exists", "rotation", "rotationX", "rotationY"] as const;
 type EntityField = (typeof ENTITY_FIELDS)[number];
 
-const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives"] as const;
+const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives", "moves", "turn"] as const;
 type WorldField = (typeof WORLD_FIELDS)[number];
 
 type Subject =
@@ -114,7 +114,9 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
       actual = snapshot[subject.field];
       label = subject.field;
       if (actual === undefined) {
-        return { source, pass: false, actual, time, message: `${label} is not set: the scene has unlimited retries. Add "lives" to "world" to count them.` };
+        const why =
+          subject.field === "moves" ? 'the scene has no grid (add "grid" and gridMove things).' : subject.field === "turn" ? 'the scene has no "turns".' : 'the scene has unlimited retries. Add "lives" to "world" to count them.';
+        return { source, pass: false, actual, time, message: `${label} is not set: ${why}` };
       }
       break;
     case "events": {

@@ -55,6 +55,8 @@ export const COMPONENT_NAMES = [
   "ui",
   "card",
   "pile",
+  "gridMove",
+  "gridTarget",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -505,6 +507,29 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       repeat: { type: "enum", values: ["once", "loop", "pingpong"], default: "once", description: "once, loop (jump back and go again) or pingpong (there and back forever)." },
       on: { type: "string", default: "", description: 'Start when this event fires (a built-in one like "checkpoint", or a name a script emits). Empty = start with the scene.' },
     },
+  },
+  // Grid components (v1.0 part B), explained in grid.ts.
+  gridMove: {
+    description:
+      'Moves one cell at a time on the scene\'s grid ("grid": { "cell": 40 }; 40 px cells from the top-left if the scene has none). It snaps to the cell its transform is in, and its picture glides from cell to cell. player: the arrow keys (stick, touch) move it a cell per press, repeating while held. Walls are static solid bodies (tilemap tiles), and solid gridMove things. push + pushable is sokoban; slide is ice (it keeps going until something stops it). ai moves it on its own: every `every` seconds, or after each player move when the scene has "turns". Events: move, push, bump, undo, turn. Give it a sprite, not a body. world.grid has match and fall helpers for match-3 and falling blocks; `ludra solve` solves push and slide puzzles exactly.',
+    requires: ["transform"],
+    fields: {
+      player: { type: "boolean", default: false, description: "The arrow keys (stick, touch, input scripts) move it." },
+      push: { type: "boolean", default: false, description: "Walking into a pushable thing pushes it a cell, when the cell beyond is free." },
+      pushable: { type: "boolean", default: false, description: "Something with push can push it (a crate). gridTarget cells want these." },
+      slide: { type: "boolean", default: false, description: "Ice: once moving it keeps going until a wall or a solid thing stops it." },
+      solid: { type: "boolean", default: true, description: "Nothing else moves into its cell. False: things pass over it (a key, a coin)." },
+      speed: { type: "number", min: 0, default: 12, description: "Cells per second its picture glides; the move itself is at once. 0 = it jumps." },
+      repeat: { type: "number", min: 0, default: 0.2, description: "player: seconds a key is held before it repeats (then one cell each time it arrives). 0 = one cell per press." },
+      ai: { type: "enum", values: ["none", "chase", "flee", "wander"], default: "none", description: 'chase walks the shortest way to the player and "bump"s it when next to it; flee steps away; wander steps anywhere free (seeded).' },
+      every: { type: "number", min: 0.02, default: 0.5, description: "ai without turns: seconds between steps." },
+      kind: { type: "string", default: "", description: 'What it is for matching and falling ("red", "gem-3"): world.grid.matches() groups the same kind; world.grid.fall() drops things with a kind.' },
+    },
+  },
+  gridTarget: {
+    description: "A cell that wants something pushable on it (sokoban's goal squares). When every gridTarget holds a pushable gridMove, the level is won. Usually a sensor-free sprite under the crates.",
+    requires: ["transform"],
+    fields: {},
   },
   // Pointer components (v1.0 part B), explained in ui.ts.
   clickable: {
