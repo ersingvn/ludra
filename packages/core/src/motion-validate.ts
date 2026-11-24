@@ -8,6 +8,7 @@ type Report = (code: string, path: string, message: string, fix?: string) => voi
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const CONTROLLERS = ["platformer", "topdown", "character", "vehicle", "flight"] as const;
+const LANES = ["left", "right", "up", "down", "jump", "action"];
 
 export function validateMotion(entities: readonly unknown[], is3D: boolean, error: Report, warn: Report): void {
   const tracks = new Map<string, { laps: number }>();
@@ -103,6 +104,39 @@ export function validateMotion(entities: readonly unknown[], is3D: boolean, erro
       }
     }
   });
+
+  const beats = entities.flatMap((entity, i) => (isObject(entity) && isObject(entity.components) && isObject(entity.components.beat) ? [{ i, beat: entity.components.beat, id: entity.id }] : []));
+  if (beats.length > 1) {
+    warn("W_TWO_BEATS", `entities[${beats[1]!.i}].components.beat`, `The scene has ${beats.length} beats; world.beat and the notes use the first (${String(beats[0]!.id)}).`, "Keep one beat per scene, and put every lane's notes in it.");
+  }
+  for (const { i, beat } of beats) {
+    const path = `entities[${i}].components.beat`;
+    if (Array.isArray(beat.notes)) {
+      beat.notes.forEach((note: unknown, k: number) => {
+        if (!isObject(note)) return;
+        if (typeof note.beat !== "number" || !Number.isFinite(note.beat) || note.beat < 0) {
+          error("E_NOTE_BEAT", `${path}.notes[${k}].beat`, `Note ${k} needs "beat": the beat it falls on, a number of at least 0.`, '{ "beat": 4, "lane": "left" } (4.5 is halfway to beat 5).');
+        }
+        if (note.lane !== undefined && !LANES.includes(String(note.lane))) {
+          error("E_NOTE_LANE", `${path}.notes[${k}].lane`, `Note ${k}'s lane "${String(note.lane)}" isn't an action.`, `Lanes are the actions that play them: ${LANES.join(", ")}.`);
+        }
+      });
+    }
+    if (isObject(beat.chart)) {
+      for (const [lane, steps] of Object.entries(beat.chart)) {
+        if (!LANES.includes(lane)) error("E_NOTE_LANE", `${path}.chart.${lane}`, `Chart lane "${lane}" isn't an action.`, `Lanes: ${LANES.join(", ")}.`);
+        if (typeof steps !== "string" || !/^[xX.\- |]*$/.test(steps)) {
+          error("E_CHART_STEPS", `${path}.chart.${lane}`, `Chart lane "${lane}" must be a string of steps: x for a note, - or . for a rest.`, '"x-x- x---" (spaces and | are ignored).');
+        }
+      }
+    }
+    if (typeof beat.perfect === "number" && typeof beat.good === "number" && beat.perfect > beat.good) {
+      error("E_BEAT_WINDOWS", `${path}.perfect`, `The perfect window (${beat.perfect}s) is wider than the good one (${beat.good}s), so nothing can be good.`, "perfect 0.05 and good 0.1 are fair; a hard mode halves both.");
+    }
+    if (typeof beat.clear === "number" && beat.clear > 1) {
+      error("E_BEAT_CLEAR", `${path}.clear`, `beat.clear is a share of the notes, 0 to 1; got ${beat.clear}.`, "0.7 is a fair pass; 0 leaves the end to scripts.");
+    }
+  }
 
   if (!firstRace) {
     entities.forEach((entity, i) => {

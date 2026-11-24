@@ -57,6 +57,7 @@ export const COMPONENT_NAMES = [
   "driver",
   "track",
   "follow",
+  "beat",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 

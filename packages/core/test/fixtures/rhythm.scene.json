@@ -1,0 +1,33 @@
+{
+  "name": "Four on the floor",
+  "world": { "gravity": 0, "background": "#1a1030" },
+  "music": {
+    "tempo": 120,
+    "steps": 2,
+    "tracks": [
+      { "wave": "noise", "filter": 120, "notes": "x - x - x - x -" },
+      { "wave": "triangle", "notes": "C3 ~ G3 ~ A3 ~ E3 ~" }
+    ]
+  },
+  "effects": {
+    "note": { "sound": "coin" },
+    "beat": { "shake": 1 }
+  },
+  "entities": [
+    {
+      "id": "stage",
+      "components": {
+        "transform": { "x": 480, "y": 270 },
+        "beat": {
+          "start": 4,
+          "steps": 2,
+          "chart": {
+            "left":  "x--- x--- x-x- x---",
+            "right": "--x- --x- ---- --x-"
+          },
+          "clear": 0.75
+        }
+      }
+    }
+  ]
+}

@@ -33,3 +33,22 @@ describe("review: races", () => {
     assert.deepEqual(findings(raw), ["R_RACE_ALONE"]);
   });
 });
+
+describe("review: rhythm charts", () => {
+  const rhythm = (): { music: { tempo: number }; entities: { components: { beat: Record<string, unknown> } }[] } => JSON.parse(readFileSync(new URL("../../core/test/fixtures/rhythm.scene.json", import.meta.url), "utf8"));
+
+  test("the fixture is on the beat; a chart test is wanted once tests exist", () => {
+    assert.deepEqual(findings(rhythm()), []);
+    assert.ok(findings(rhythm(), [{ assert: ["score == 0"] }]).includes("R_CHART_UNTESTED"));
+    assert.ok(!findings(rhythm(), [{ assert: ["notes.miss == 8"], duration: "7s" }]).includes("R_CHART_UNTESTED"));
+  });
+
+  test("a bpm that isn't the music's, or notes between sixteenths, are off the beat", () => {
+    const fast = rhythm();
+    fast.entities[0]!.components.beat.bpm = 128;
+    assert.ok(findings(fast).includes("R_CHART_OFF_BEAT"));
+    const loose = rhythm();
+    loose.entities[0]!.components.beat.notes = [{ beat: 4.37, lane: "left" }];
+    assert.ok(findings(loose).includes("R_CHART_OFF_BEAT"));
+  });
+});

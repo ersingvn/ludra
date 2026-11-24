@@ -21,6 +21,8 @@ export interface CameraSubject {
   cameraZone?: CameraZone;
   platformer?: unknown;
   topdown?: unknown;
+  vehicle?: unknown;
+  driver?: unknown;
 }
 
 /** The visible area: top-left corner in world px, and the zoom. */

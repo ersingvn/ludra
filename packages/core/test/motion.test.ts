@@ -248,3 +248,102 @@ describe("motion check", () => {
     assert.deepEqual(diagnostics, []);
   });
 });
+
+describe("beat and notes", () => {
+  const rhythm = () => scene(fixture("rhythm.scene.json"));
+  /** Presses each note's lane `late` frames after its time, as an input script. */
+  function playChart(w: World, late = 0, skip: number[] = []): string {
+    const notes = w.get("stage")!.beat!.chartNotes;
+    const tokens: string[] = [];
+    let frame = 0;
+    notes.forEach((n, i) => {
+      if (skip.includes(i)) return;
+      const at = Math.round(n.time * 60) + late;
+      if (at > frame) tokens.push(`wait:${at - frame}f`);
+      tokens.push(`${n.lane}:2f`);
+      frame = at + 2;
+    });
+    return tokens.join(", ");
+  }
+
+  test("the clock follows the music's tempo: a beat event every half second at 120 BPM", () => {
+    const w = run(rhythm(), "", 3);
+    const beats = events(w, "beat") as { beat: number; frame: number }[];
+    assert.deepEqual(beats.slice(0, 4).map((b) => [b.beat, b.frame]), [[0, 1], [1, 31], [2, 61], [3, 91]]);
+  });
+
+  test("pressing on the beat: every note perfect, the chart cleared, the scene won", () => {
+    const probe = new World(rhythm());
+    const w = run(rhythm(), playChart(probe), 7);
+    const tally = w.snapshot().notes!;
+    assert.deepEqual(tally, { perfect: 8, good: 0, miss: 0, combo: 8, maxCombo: 8, hit: 8, total: 8 });
+    assert.equal(w.won, true);
+    const check = (source: string) => evaluateAssertion(parseAssertion(source), w.snapshot(), w.events).pass;
+    assert.ok(check("notes.miss == 0") && check("notes.perfect == 8") && check("events.note == 8"));
+  });
+
+  test("4 frames late is good, 8 frames late is a miss; the offset is reported", () => {
+    const probe = new World(rhythm());
+    const good = run(rhythm(), playChart(probe, 4), 7);
+    assert.equal(good.snapshot().notes!.good, 8);
+    const note = events(good, "note")[0] as { judge: string; offset: number };
+    assert.equal(note.judge, "good");
+    assert.ok(Math.abs(note.offset - 4 / 60) < 1e-3);
+    const late = run(rhythm(), playChart(probe, 8), 7);
+    assert.equal(late.snapshot().notes!.miss, 8);
+    assert.equal(late.lost, true);
+  });
+
+  test("skipping notes breaks the combo; under clear is game over", () => {
+    const probe = new World(rhythm());
+    const w = run(rhythm(), playChart(probe, 0, [2, 3, 5]), 7);
+    const tally = w.snapshot().notes!;
+    assert.equal(tally.miss, 3);
+    assert.equal(tally.maxCombo, 2);
+    assert.equal(w.lost, true);
+  });
+
+  test("world.beat for scripts: phase and onBeat", () => {
+    const seen: { index: number; phase: number; onBeat: boolean }[] = [];
+    const s = scene({ ...(fixture("rhythm.scene.json") as object), entities: [...(fixture("rhythm.scene.json") as { entities: unknown[] }).entities, { id: "watcher", components: { transform: { x: 0, y: 0 }, script: { src: "w.ts" } } }] });
+    const w = new World(s, {
+      scripts: new Map([["w.ts", { update: ({ world }: { world: { beat: { index: number; phase: number; onBeat: boolean } } }) => void seen.push({ ...world.beat }) }]]) as never,
+    });
+    simulate(w, InputScript.parse(""), 61);
+    assert.equal(seen[0]!.onBeat, true);
+    assert.equal(seen[15]!.phase, 0.5);
+    assert.equal(seen.filter((b) => b.onBeat).length, 3);
+  });
+
+  test("saved bit for bit mid-chart", () => {
+    const probe = new World(rhythm());
+    const script = InputScript.parse(playChart(probe, 2));
+    const a = new World(rhythm());
+    for (let i = 0; i < 170; i++) a.step(script.at(a.frame));
+    const save = a.save();
+    for (let i = 0; i < 200; i++) a.step(script.at(a.frame));
+    const first = JSON.stringify(a.snapshot()) + JSON.stringify(a.events);
+    a.restore(save);
+    for (let i = 0; i < 200; i++) a.step(script.at(a.frame));
+    assert.equal(JSON.stringify(a.snapshot()) + JSON.stringify(a.events), first);
+  });
+
+  test("bpm from the scene's music, or set; 120 without music", () => {
+    const one = (beat: Record<string, unknown>, music?: unknown) => new World(scene({ ...(music ? { music } : {}), entities: [{ id: "b", components: { transform: { x: 0, y: 0 }, beat } }] })).get("b")!.beat!.bpm;
+    assert.equal(one({}, { tempo: 96, tracks: [{ notes: "C4" }] }), 96);
+    assert.equal(one({ bpm: 140 }), 140);
+    assert.equal(one({}), 120);
+  });
+});
+
+describe("beat check", () => {
+  const codes = (beat: Record<string, unknown>) => validateScene({ entities: [{ id: "b", components: { transform: { x: 0, y: 0 }, beat } }] }).diagnostics.map((d) => d.code);
+  test("lanes are actions, chart strings are steps, windows nest", () => {
+    assert.ok(codes({ notes: [{ beat: 1, lane: "kick" }] }).includes("E_NOTE_LANE"));
+    assert.ok(codes({ notes: [{ lane: "left" }] }).includes("E_NOTE_BEAT"));
+    assert.ok(codes({ chart: { left: "x-o-" } }).includes("E_CHART_STEPS"));
+    assert.ok(codes({ chart: { drum: "x---" } }).includes("E_NOTE_LANE"));
+    assert.ok(codes({ perfect: 0.2, good: 0.1 }).includes("E_BEAT_WINDOWS"));
+    assert.deepEqual(validateScene(fixture("rhythm.scene.json")).diagnostics.filter((d) => d.code !== "W_NO_PLAYER"), []);
+  });
+});

@@ -111,6 +111,8 @@ export interface ScriptWorld {
   /** The open conversation (`dialogue` component), or undefined: who, which line, its text, speaker and choices, the highlighted choice. */
   /** The race on the scene's track (v1.0): laps, countdown and each racer's lap, place and best lap, best place first. undefined without a track. */
   readonly race: import("./track.ts").RaceView | undefined;
+  /** The scene's beat clock (v1.0): bpm, beat (with its fraction), index, phase 0..1, onBeat, the chart's tally and upcoming notes. undefined without a "beat". */
+  readonly beat: import("./beat.ts").BeatView | undefined;
   readonly talking: { entity: string; line: number; choice: number; text: string; speaker: string; choices: string[] } | undefined;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */

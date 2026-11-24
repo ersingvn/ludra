@@ -98,6 +98,8 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
   if (watch.length > 0) printTimeline(rows, watch);
   printEvents(world.events);
   printRace(world);
+  const notes = world.snapshot().notes;
+  if (notes) console.log(`\n${paint("bold", "Notes")} ${notes.perfect} perfect · ${notes.good} good · ${notes.miss} miss · ${notes.total - notes.perfect - notes.good - notes.miss} to come · best combo ${notes.maxCombo}`);
   const outcome = world.won ? paint("green", "level complete") : "level not complete";
   console.log(`\n${paint("bold", "Final:")} ${outcome} · score ${world.score} · deaths ${world.deaths} · ${world.entities.length} entities`);
   if (ascii) console.log(`\n${ascii}`);
@@ -325,6 +327,8 @@ function describeEvent(event: GameEvent): string {
       return `${event.entity} ${event.kind === "drift" ? "drift mini-turbo" : "boost"}`;
     case "arrive":
       return `${event.entity} reached the end of ${event.path}`;
+    case "note":
+      return `${event.lane} ${event.judge}${event.judge === "miss" ? "" : ` (${event.offset === 0 ? "on time" : `${Math.round(Math.abs(event.offset) * 1000)} ms ${event.offset < 0 ? "early" : "late"}`})`} (note ${event.note})`;
     case "custom":
       return `from ${event.entity}'s script${event.data === undefined ? "" : ` ${JSON.stringify(event.data)}`}`;
     default:

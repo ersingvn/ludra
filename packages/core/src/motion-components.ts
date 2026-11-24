@@ -64,4 +64,20 @@ export const MOTION_COMPONENTS = {
       remove: { type: "boolean", default: false, description: "Removed when it reaches the end of an open path." },
     },
   },
+  beat: {
+    description:
+      'The beat: a clock in beats from the music\'s tempo (world.beat: beat, phase, onBeat; a "beat" event each beat, for effects that pulse), and a chart of notes for rhythm games. A press of a note\'s lane (an action) within "good" seconds of its time judges it perfect (within "perfect") or good; a note nobody plays in time is a miss. Each judgement fires "note" ({ lane, judge, offset }); world.beat.notes and the assertions "notes.perfect", "notes.miss", "notes.combo" count them. The simulation\'s clock is the music\'s clock, so tests judge exactly what players hear. One per scene, on any entity (an empty one is fine).',
+    requires: ["transform"],
+    fields: {
+      bpm: { type: "number", min: 0, default: 0, description: "Beats per minute. 0 = the scene music's tempo (120 when the music is a file or there is none)." },
+      offset: { type: "number", default: 0, description: "Seconds from the scene's start to beat 0 (a count-in, or the music file's first beat)." },
+      notes: { type: "list", default: [], description: '[{ "beat": 4, "lane": "left" }, ...]: notes by beat (4.5 = halfway from beat 4 to 5). lane is the action that plays it (default "action").' },
+      chart: { type: "object", default: {}, description: 'Notes as steps per lane: { "left": "x-x- x---", "right": "--x- --x-" }. x = a note, - or . = a rest, spaces and | are ignored. Each step is 1/steps of a beat, from beat "start".' },
+      steps: { type: "number", min: 1, default: 2, description: "Steps per beat in chart strings: 1 = quarter notes, 2 = eighths, 4 = sixteenths." },
+      start: { type: "number", min: 0, default: 0, description: "The beat chart strings start on (give the player a bar or two to find the beat: 4 or 8)." },
+      perfect: { type: "number", min: 0, default: 0.05, description: "Seconds early or late a press can be and still be perfect." },
+      good: { type: "number", min: 0, default: 0.1, description: "Seconds early or late a press can be and still count (good). Beyond it, a miss." },
+      clear: { type: "number", min: 0, default: 0, description: "When every note is judged: hit this share (0..1) to win, less is game over. 0 = the chart's end decides nothing (scripts do)." },
+    },
+  },
 } satisfies Record<string, ComponentSpec>;

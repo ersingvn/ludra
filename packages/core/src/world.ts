@@ -53,6 +53,7 @@ import {
   type Talking,
 } from "./story.ts";
 import { buildGrid, findPath, type NavGrid } from "./nav.ts";
+import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type BeatEvent } from "./beat.ts";
 import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
 import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
@@ -158,6 +159,8 @@ export interface Entity {
   track?: TrackState;
   /** Walking along a track's points. */
   follow?: FollowState;
+  /** The scene's beat clock and rhythm chart. */
+  beat?: BeatState;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -205,6 +208,10 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "boost"; entity: string; kind: "boost" | "drift" }
   /** A follower reached the end of its path. */
   | { type: "arrive"; entity: string; path: string }
+  /** A new whole beat of the scene's beat clock (`beat` is its number from 0). */
+  | { type: "beat"; entity: string; beat: number }
+  /** A chart note was judged: `judge` perfect, good or miss; `offset` seconds late (negative: early); `note` its index. */
+  | { type: "note"; entity: string; lane: string; judge: "perfect" | "good" | "miss"; offset: number; note: number }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
 );
@@ -424,6 +431,8 @@ export class World {
   private current: { entity: Entity; hook: string } | undefined;
   /** True while a draw hook runs: the game can't be changed then. */
   private drawing = false;
+  /** The tempo of the scene's generated music, for a beat that follows it. */
+  private musicTempo: number | undefined;
 
   constructor(scene: SceneDef, options: WorldOptions = {}) {
     this.dimensions = scene.world?.dimensions ?? 2;
@@ -453,6 +462,7 @@ export class World {
       gravity: this.gravity,
       emit: (event) => this.emit(event),
     };
+    this.musicTempo = typeof scene.music === "object" && scene.music !== null && scene.music.src === undefined ? (scene.music.tempo ?? 110) : undefined;
     this.entities = [];
     for (const def of scene.entities) this.entities.push(this.createEntity(def));
     if (options.checkpoint !== undefined) this.startAtCheckpoint(options.checkpoint);
@@ -513,6 +523,8 @@ export class World {
     this.updateCharacters(input, pressed);
     this.updateTopdown(input);
     this.updateVehicles(input, pressed);
+    this.updateBeats(pressed);
+    if (this.over) return;
     this.updateScripts(input, pressed);
     if (this.over) return;
     this.updatePatrols();
@@ -565,6 +577,7 @@ export class World {
       ...(Object.keys(this.flags).length > 0 ? { flags: { ...this.flags } } : {}),
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
       ...raceSnapshot(this.entities, this.frame),
+      ...notesSnapshot(this.entities),
       entities,
     };
   }
@@ -669,6 +682,7 @@ export class World {
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
     }
+    if (def.components.beat) entity.beat = newBeatState(resolveComponent<Beat>("beat", def.components.beat), this.musicTempo);
     if (entity.vehicle) {
       const given = (def.components.vehicle ?? {}) as Record<string, unknown>;
       if (this.dimensions === 3) for (const [key, value] of Object.entries(VEHICLE_3D)) if (given[key] === undefined) (entity.vehicle as unknown as Record<string, unknown>)[key] = value;
@@ -1020,6 +1034,9 @@ export class World {
       },
       get race() {
         return raceView(world.entities, world.frame);
+      },
+      get beat() {
+        return beatView(world.entities, world.frame);
       },
       get: (id) => {
         const e = world.get(id);
@@ -1379,6 +1396,18 @@ export class World {
       }
       if (this.dimensions === 3) steerVehicle3D(e, control, track, emit);
       else driveVehicle2D(e, control, track, emit);
+    }
+  }
+
+  /** The beat clock and chart judging; a chart with "clear" wins or loses the scene at its end. */
+  private updateBeats(pressed: ReadonlySet<Action>): void {
+    for (const e of this.entities) {
+      if (!e.beat || e.removed) continue;
+      const end = updateBeat(e, this.frame, pressed, (event: BeatEvent) => this.emit(event));
+      if (end === "clear" && !this.won) {
+        this.won = true;
+        this.emit({ type: "win", entity: e.id, goal: e.id, ...this.at(e) });
+      } else if (end === "fail") this.gameOver(e.id, "chart");
     }
   }
 
@@ -1973,6 +2002,12 @@ function defaultCell(size: number, is3D: boolean): number {
 
 function isPlayer(e: Entity): boolean {
   return !!(e.platformer || e.topdown || e.character || (e.vehicle && !e.driver)) && !!e.body;
+}
+
+/** The chart's tally for snapshots and assertions ("notes.miss == 0"). */
+function notesSnapshot(entities: readonly Entity[]): Pick<WorldSnapshot, "notes"> {
+  const b = entities.find((e) => e.beat)?.beat;
+  return b && b.chartNotes.length > 0 ? { notes: { ...b.tally } } : {};
 }
 
 /** The race for snapshots and assertions ("race.player.place == 1"). */
