@@ -513,6 +513,8 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               emit(name, data?) custom event: counted by "events.<name>" in tests, usable as an effects key
               damage(entityOrId, amount, { knockback? }) -> bool   hurt it like a hit (events, invulnerability, dead at 0)
               heal(entityOrId, amount)   alive(team) -> count of living things with health   wave (the wave under way)
+              race              the race on the scene's track: laps, countdown, racers [{ id, lap, place, best, finished }] | undefined
+              beat              the beat clock: bpm, beat, index, phase 0..1, onBeat, notes (tally), upcoming | undefined
               random()          deterministic, seeded by world.seed. Never use Math.random or Date
               raycast(from, to, { ignore?, sensors? }) -> { entity, x, y, distance, normal } | undefined
               findPath(from, to, { size?, cell? }) -> [{ x, y }, ...] | undefined   2D: a way around walls

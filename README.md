@@ -79,7 +79,7 @@ Then just ask, in any folder:
 
 > make me a platformer with spikes, a moving platform and an enemy to stomp
 
-The plugin's [`make-2d-platformer-games` skill](plugins/ludra/skills/make-2d-platformer-games/SKILL.md) teaches Claude the whole loop: create the game, `check` after every edit, `play` it headlessly, prove it with `test`, add art and effects, and hand it to you with `ludra dev`. Every project created with `ludra new` also has a `CLAUDE.md` with the same loop, so other agents know how to work in it too.
+The plugin's [`make-games` skill](plugins/ludra/skills/make-games/SKILL.md) teaches Claude the whole loop: create the game, `check` after every edit, `play` it headlessly, prove it with `test`, add art and effects, and hand it to you with `ludra dev`. Every project created with `ludra new` also has a `CLAUDE.md` with the same loop, so other agents know how to work in it too.
 
 To update later, run `/plugin marketplace update ludra`.
 
@@ -439,7 +439,7 @@ $ ludra add key-and-door --at 400,500
 - Every block ships a demo that CI plays on each commit, so the library stays working.
 - The agent then makes them its own: tuning `params`, restyling art, and combining blocks into new mechanics.
 
-The skill also teaches **taste**: a [design guide](plugins/ludra/skills/make-2d-platformer-games/DESIGN.md) on level design (teach, test, twist), fairness checks it can run (timing windows of at least 0.2 s, no blind jumps), game feel, palettes and SVG art direction, and a finishing checklist.
+The skill also teaches **taste**: a [design guide](plugins/ludra/skills/make-games/DESIGN.md) on level design (teach, test, twist), fairness checks it can run (timing windows of at least 0.2 s, no blind jumps), game feel, palettes and SVG art direction, and a finishing checklist.
 
 ### Art without limits
 

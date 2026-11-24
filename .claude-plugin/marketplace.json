@@ -9,7 +9,7 @@
     {
       "name": "ludra",
       "source": "./plugins/ludra",
-      "description": "Build, test and polish 2D games with Ludra, a game engine designed for agents: JSON scenes, fixes for every error, headless play-testing, SVG art, particles and sound.",
+      "description": "Make finished games of any genre, 2D or 3D, with Ludra, a game engine designed for agents: JSON scenes, fixes for every error, headless play-testing, a solver that proves levels can be won, art drawn in code, the game's own sound and music.",
       "version": "0.99.0",
       "category": "development",
       "keywords": ["gamedev", "game-engine", "games"],

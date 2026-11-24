@@ -1,0 +1,37 @@
+# Racing, karts, time trials (2D top-down and 3D)
+
+Start from `--template racing`: a top-down circuit, a car you drive, two opponents, laps and tests. Run `npx @ludra/cli components vehicle`, `track` and `driver`.
+
+## The parts
+
+- **The car**: `vehicle` on a dynamic body. Up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost (`boosts` of them, -1 = unlimited). Tune `maxSpeed`, `accel`, `turn`, `grip` (1 = on rails, 0.1 = a loose rally car) and `drift`. `autoGas` for one-button and touch racers.
+  - 2D: a top-down car. Its heading is `transform.rotation` (0 faces right), so draw the sprite facing right.
+  - 3D: Rapier's raycast vehicle under a dynamic box, with `wheelRadius`, `suspension` and `stiffness`; heading is rotation y (0 faces -z); speeds in m/s.
+- **The track**: `track` with `points` in driving order. Point 0 is the start and finish line, every `every`-th point a gate the car must cross within `width` / 2 of it. `laps`, `"loop": false` for a sprint, `countdown`, and `winPlace` (finish in this place or better to win; worse is game over). Off the road (beyond half the width) the car's top speed drops to `offroad` × `maxSpeed`. Draw the road along the points.
+- **Opponents**: a `vehicle` with a `driver`: it aims at the road ahead, slows for corners, `skill` 0..1, and `rubberBand` keeps races close (faster when far behind the player, slower ahead).
+- **Events**: `gate`, `lap` (`lapTime`, `best`), `finish` (`place`, `raceTime`), `boost`. Scripts read `world.race` (laps, countdown, each racer's lap, place, best lap).
+- **The camera** follows the player's car in 2D; in 3D use `camera3d` `"thirdPerson"` behind it.
+
+## Variants
+
+- **Kart**: drift boosts, item boxes (`item` sensors on the track) and items used with a script, bumpers between cars, short colorful tracks.
+- **Time trial**: no opponents, a ghost of the best lap drawn from a recording or a script's stored positions, and medals by lap time.
+- **Traffic and endless roads**: a `spawner` with a `path` along the road sends cars that `follow` it.
+
+## Numbers
+
+- A lap of 30 to 60 seconds, 3 laps. Gates close enough together that a shortcut across the infield misses one.
+- Smooth tracks race well: square hairpins make drivers run wide (`review` says so).
+- Opponent `skill` 0.7 to 0.9 with `rubberBand` 0.1 to 0.2 for a close race.
+
+## What makes it good
+
+- **Speed you feel.** Screen shake at top speed, speed lines, a rising engine tone (a `sound` hook reading the car's speed), skid marks while drifting.
+- **Drifting with a reward.** The mini-turbo after a long drift is the skill ceiling: make it worth chasing.
+- **Readable track.** Kerbs and arrows before corners, the next gate highlighted, positions and lap on the HUD.
+
+## Proof
+
+- `npx @ludra/cli solve` drives the race with a search along the track and prints the lap times a good player reaches, the route as inputs and as a test. If it can't win, the opponents are faster than the best line.
+- Tests: `"race.player.finished == true"`, `"race.player.place == 1"`, `"race.player.best < 32"`, `"won == true"`.
+- `review` runs the race with nobody at the player's wheel and flags a track no opponent finishes, drivers that get stuck, and a race no test wins. `lap`, `finish` and `boost` need feedback.
