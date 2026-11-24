@@ -22,7 +22,11 @@ export function actionsUsed(scenes: readonly SceneDef[], scriptSources: readonly
         add("action");
         if (JSON.stringify(c.dialogue).includes('"choices"')) add("up", "down");
       }
+      // A grid player steps in four directions. (A game played only with the pointer needs no buttons: touch is the pointer.)
+      if (c.gridMove?.player === true) add("left", "right", "up", "down");
     }
+    // The grid's undo key and the key that passes a turn.
+    for (const key of [scene.grid?.undo, scene.turns?.wait]) if (key === "action" || key === "jump") add(key);
   }
   for (const source of scriptSources) {
     for (const [, action] of source.matchAll(/\b(?:held|pressed)\(\s*["'`](left|right|up|down|jump|action)["'`]/g)) add(action as Action);

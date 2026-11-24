@@ -75,6 +75,15 @@ export async function fuzz(dir: string, options: FuzzCommandOptions): Promise<nu
     lines.push("", paint("dim", "Softlocks weren't checked: the first search for a win ran out of budget. `ludra solve` can say whether the level is winnable."));
   }
 
+  if (result.pointer) {
+    const p = result.pointer;
+    lines.push("", paint("bold", "Pointer and grid") + paint("dim", ` ${p.clicks} clicks, ${p.drags} drags, ${p.moves} grid moves`));
+    if (p.deadEnds > 0 && p.deadEnd) {
+      lines.push(`  ${p.deadEnds} dead ${p.deadEnds === 1 ? "end" : "ends"} reached: arrangements the puzzle can't be solved from (normal in a push puzzle, with undo and R to restart). One:`);
+      lines.push(`  ludra play ${where} --inputs "${p.deadEnd.inputs}" --screenshot end`);
+    }
+  }
+
   if (result.deaths.length > 0) {
     lines.push("", paint("bold", "Where players die") + paint("dim", " (deaths are difficulty, not bugs)"));
     for (const d of result.deaths) {

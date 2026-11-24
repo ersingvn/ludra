@@ -1469,7 +1469,12 @@ class View {
     const parts: string[] = [];
     if (world.lives !== undefined) parts.push(`${"♥".repeat(Math.max(0, Math.min(world.lives, 10)))}${world.lives > 10 ? ` ${world.lives}` : ""}`);
     if (this.scoring || world.score !== 0) parts.push(`Score ${world.score}`);
-    if (world.lives === undefined) parts.push(`Deaths ${world.deaths}`);
+    // A grid game counts moves (and turns); deaths only where players can die.
+    if (world.gridDef) {
+      parts.push(`Moves ${world.gridState.moves}`);
+      if (world.turns) parts.push(`Turn ${world.gridState.turn + 1}`);
+    }
+    if (world.lives === undefined && (!world.gridDef || world.deaths > 0)) parts.push(`Deaths ${world.deaths}`);
     ctx.textAlign = "left";
     ctx.font = "600 18px system-ui, sans-serif";
     ctx.fillStyle = "#ffffff";

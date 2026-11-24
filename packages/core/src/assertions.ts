@@ -249,6 +249,8 @@ export interface TestResult {
   events: string[];
   /** Entities the player talked to (`dialogue`), so review knows which conversations a test opens. */
   talked?: string[];
+  /** Entities the pointer clicked (`clickable`, ui buttons), so review knows which buttons a test presses. */
+  clicked?: string[];
 }
 
 export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions = {}): TestResult {
@@ -289,5 +291,6 @@ export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions =
   });
   const events = [...new Set(world.events.map((e) => (e.type === "custom" ? e.name : e.type)))];
   const talked = [...new Set(world.events.flatMap((e) => (e.type === "talk" ? [e.entity] : [])))];
-  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}) };
+  const clicked = [...new Set(world.events.flatMap((e) => (e.type === "click" ? [e.entity] : [])))];
+  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}), ...(clicked.length > 0 ? { clicked } : {}) };
 }

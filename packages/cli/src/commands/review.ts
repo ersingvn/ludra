@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { findPlayer, fuzz, InputScript, isSoundPreset, measureWindows, physicsEngineName, runTest, World, type SceneDef, type Script, type TestCase, type TestResult } from "@ludra/core";
+import { findPlayer, fuzz, gridPuzzle, InputScript, isSoundPreset, measureWindows, physicsEngineName, runTest, solveGridPuzzle, World, type SceneDef, type Script, type TestCase, type TestResult, type WorldOptions } from "@ludra/core";
 import { colorsOfProject, hasLeftPalette, missingFromDirection, offPalette, readDirection } from "../direction.ts";
 import { paint } from "../format.ts";
 import { collectFeedback } from "./feedback.ts";
@@ -175,6 +175,17 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
     add("issue", "proof", "R_UNTESTED_DIALOGUE", label, `No test talks to ${list(unheard)}, so nobody has played the conversation through.`, `Add a test that walks up, presses action and picks the choices (e.g. "inputs": "right:0.5s, action:2f, wait:0.2s, action:2f, down:2f, action:2f"), asserting "events.talk >= 1" and the flags or items it sets ("flags.<name> == ...").`);
   }
 
+  // A button no test presses: nobody has seen what it does.
+  const clicked = new Set(results.flatMap((r) => r.clicked ?? []));
+  const unpressed = scene.entities.filter((e) => e.components.ui?.type === "button" && e.components.ui.visible !== false && !clicked.has(e.id)).map((e) => e.id);
+  if (hasTests && unpressed.length > 0) {
+    add("issue", "proof", "R_UNCLICKED_BUTTON", label, `No test clicks ${list(unpressed)}, so nobody has seen what ${unpressed.length === 1 ? "it does" : "they do"}.`, `Add a test that clicks it on the screen ("inputs": "click:screen:<x>,<y>", the middle of the button) and asserts its effect ("events.click >= 1" and what it changes).`);
+  }
+
+  // A grid puzzle whose goal can't be reached: the exact search tried every arrangement.
+  const grid = reviewGridPuzzle(game.scene, game.scripts);
+  if (grid) add("issue", "fair", "R_PUZZLE_UNSOLVABLE", label, grid, "Run `ludra solve` to see it, and move a crate, a wall or a target until it says SOLVED.");
+
   // ---------------------------------------------------------------- feel
   const fired = new Set(results.flatMap((r) => r.events));
   const drawn = [...sources.values()].flatMap((code) => [...code.matchAll(/\brecent\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!));
@@ -201,7 +212,8 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
   }
 
   // ---------------------------------------------------------------- looks
-  if (!uses("drawUI")) {
+  // ui elements (buttons, text, bars) are the game's own interface too.
+  if (!uses("drawUI") && !scene.entities.some((e) => e.components.ui)) {
     add("issue", "looks", "R_DEFAULT_HUD", label, "It uses the engine's default HUD and end screens.", "Write a drawUI hook: show what matters in this game (lives as hearts, crystals as icons, a meter), a title card and a win screen, in a font that fits the mood.");
   } else if ((!scene.fonts || Object.keys(scene.fonts).length === 0) && ![...sources.values()].some((code) => code.includes("pixelText"))) {
     add("idea", "looks", "R_SYSTEM_FONT", label, "The interface uses the system font.", 'Load a display font that fits the mood: "fonts": { "<Family>": "google" }.');
@@ -271,6 +283,16 @@ function reviewFairness(info: SceneInfo, add: Add, play: boolean): void {
     const where = `(${trap.x}, ${trap.y}${trap.z !== undefined ? `, ${trap.z}` : ""})`;
     add("issue", "fair", "R_SOFTLOCK", label, `The player can get stuck at ${where}: from there the game can't be won, and nothing kills them.`, `See it with ludra play --inputs "${trap.inputs}" --screenshot end. Give a way out (a ladder, a spring, a lower ledge) or make it cost a life (a hazard, a fall limit).`);
   }
+}
+
+/** Why a grid puzzle can't be solved, when the exact search proves it can't; undefined otherwise. */
+function reviewGridPuzzle(scene: SceneDef, scripts: WorldOptions["scripts"]): string | undefined {
+  const world = new World(scene, { scripts });
+  const { puzzle } = gridPuzzle(world.entities, world.gridDef, world.turns);
+  if (!puzzle) return undefined;
+  const found = solveGridPuzzle(puzzle, { budget: 500_000 });
+  if (found.solved || !found.exhausted) return undefined;
+  return `The puzzle can't be solved: every one of its ${found.states} reachable arrangements was tried, and none ${puzzle.targets.length > 0 ? "puts a crate on every target" : "reaches the goal"}.`;
 }
 
 /** The first passing test that wins, whose inputs are a real way through the scene. */

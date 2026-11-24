@@ -125,3 +125,12 @@ describe("grid solve", () => {
     assert.ok(codes.includes("E_TURNS turns.steps"));
   });
 });
+
+describe("touch buttons for grid games", () => {
+  it("a grid player gets the four directions and the undo key", async () => {
+    const { actionsUsed } = await import("../src/index.ts");
+    const s = scene([mover("p", 0, 0, { player: true })], { grid: { cell, undo: "action" } });
+    assert.deepEqual(actionsUsed([s]), ["left", "right", "up", "down", "action"]);
+    assert.deepEqual(actionsUsed([scene([{ id: "b", components: { ui: { type: "button" } } }])]), []);
+  });
+});
