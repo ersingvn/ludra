@@ -462,6 +462,7 @@ export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "
     start(ctx) {},           // once, on the entity's first frame
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
+    click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)
     draw(ctx) {},            // paint this entity in world space (browser only, every rendered frame)
     drawUI(ctx) {},          // paint screen-space UI; replaces the default HUD and win screen
     drawMenu(ctx) {},        // paint the pause / title menu yourself (ctx.menu: title, items, selected)
@@ -474,6 +475,14 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
               has("component"), touches(otherOrId)
+              card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
+ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
+              selected, select(entities)   what clickable { select: true } things are selected (click or box)
+              deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
+              grid              cell, columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+                                free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
+                                matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
+              undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")
 ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score, lives (read/write)
               items.get(name), items.add(name, n?), items.take(name, n?) -> bool, items.all()   the inventory
               flags             story state: world.flags.metSmith = true; if (world.flags.quest === "done") ...

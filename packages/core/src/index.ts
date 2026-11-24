@@ -56,4 +56,5 @@ export {
   type GridState,
   type TurnsDef,
 } from "./grid.ts";
+export { GRID_REFERENCE } from "./grid.ts";
 export { DRAG_THRESHOLD, fillText, interactive, pointerTarget, uiBox, worldBox, type Card, type Clickable, type InteractionState, type Pile, type UIElement } from "./ui.ts";

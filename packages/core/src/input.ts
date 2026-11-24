@@ -266,3 +266,23 @@ export function samePointer(a: PointerInput | undefined, b: PointerInput | undef
   if (!a || !b) return a === b;
   return a.down === b.down && a.x === b.x && a.y === b.y && a.sx === b.sx && a.sy === b.sy;
 }
+
+/** `ludra components pointer`: the pointer in input scripts, scripts and tests. */
+export const POINTER_REFERENCE = `The pointer is the mouse, a finger or a pen: one pointer (the primary one), in the browser and in tests.
+A touch on the on-screen buttons is theirs; anywhere else on the game it is the pointer.
+
+Input scripts (tests, ludra play --inputs), in world px:
+  click:x,y                 down for a frame, up on the next (click:x,y:0.2s holds it 0.2 s)
+  press:x,y                 down, and it stays down until release
+  move:x,y                  moves it (still down if it was)
+  release                   lets go where it is (release:x,y lets go there)
+  drag:x1,y1>x2,y2:0.3s     presses at the first place, moves there in a straight line, lets go
+  click:screen:x,y          screen (canvas) px instead, as ui elements are laid out
+  right+move:200,100:1s     held actions go first
+The pointer stays where the last pointer input left it: "press:100,100, wait:1s, release" holds it a second.
+
+Scripts: world.pointer { x, y, screenX, screenY, down, pressed, released, over, present } (see ludra components script).
+Components: clickable (click, hover, drag, select), ui (button, panel, text, bar, slot), card and pile.
+Events: click, hover, drag, drop, select, command (a click on the ground with something selected), deal.
+Assertions: "events.click >= 1", "pile.hand == 5", "selected == 3".
+Recordings keep the pointer: press:/move:/release: segments with world and screen places ("x,y@sx,sy").`;

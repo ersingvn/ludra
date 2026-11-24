@@ -814,3 +814,26 @@ export function validateGridSettings(raw: Record<string, unknown>, error: Report
     }
   }
 }
+
+/** `ludra components grid`: the scene's grid, turns, and what scripts and tools do with them. */
+export const GRID_REFERENCE = `Scene level (not components):
+  "grid": { "cell": 40, "x": 0, "y": 0, "columns": 24, "rows": 13, "undo": "action" }
+      cell: size in px; x, y: where cell (0, 0)'s top-left is; columns, rows: default to fill the world;
+      undo: a key ("action" or "jump") that takes back the last move, or "none" (default).
+  "turns": { "steps": 1, "wait": "action" }
+      Turn by turn: the player's move ends its turn, then every gridMove with ai takes "steps" steps.
+      wait: a key that passes the turn. Scripts: world.turn, world.endTurn(). Event "turn".
+
+gridMove things snap to the cell their transform is in. Walls are static solid bodies (tilemap tiles too).
+A level is a tilemap: "#" a wall tile, "@" the player prefab, "$" a crate prefab, "o" a target prefab.
+  player prefab: { "sprite": {...}, "gridMove": { "player": true, "push": true } }
+  crate prefab:  { "sprite": {...}, "gridMove": { "pushable": true } }
+  target prefab: { "sprite": {...}, "gridTarget": {} }     every target under a crate wins the level
+
+Scripts: world.grid.cellOf(e), toCell(x, y), center(col, row), at(col, row), free, wall, move(e, dx, dy),
+place(e, col, row), swap(a, b), matches(min) (match-3: runs of the same gridMove kind), fall() (gravity per
+column), fullRows() (falling blocks); world.undo().
+Tests: "moves == 8", "turn >= 3", "events.push == 2"; inputs "right:1f, wait:6f" (a press, then the glide).
+Tools: ludra solve searches a push or slide puzzle exactly (breadth-first over every arrangement): the
+shortest solution, how many arrangements are dead ends and the quickest way into one. ludra fuzz plays
+moves at random; ludra review flags a puzzle that can't be solved.`;
