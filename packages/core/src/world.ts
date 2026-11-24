@@ -57,7 +57,9 @@ import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type Bea
 import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
 import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
-import type { CameraZone } from "./camera.ts";
+import { cameraGoal, type CameraZone } from "./camera.ts";
+import { pointerOf, type PointerInput } from "./input.ts";
+import { pointerTarget } from "./ui.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
 import { at, feet, type PhysicsEngine, type PhysicsHost } from "./physics.ts";
 import { FIXED_DT } from "./time.ts";
@@ -247,6 +249,26 @@ export interface WorldOptions {
   progress?: { exists: boolean; scene?: string };
   /** Start every player at this checkpoint (an entity id), as if it had just been reached: Continue does this. */
   checkpoint?: string;
+  /** The canvas size in px, to turn screen points into world points (the pointer, `ui`). Defaults to 960 x 540. */
+  view?: { width: number; height: number };
+}
+
+/** The pointer (mouse, touch or pen) as the simulation sees it this frame. See `World.pointer`. */
+export interface PointerState {
+  /** Where it is in the world (px). */
+  x: number;
+  y: number;
+  /** Where it is on the screen (canvas px, as `ui` is laid out). */
+  sx: number;
+  sy: number;
+  down: boolean;
+  /** Went down / up this frame. */
+  pressed: boolean;
+  released: boolean;
+  /** The id of the entity under it: a `ui` element first, then a `clickable`, then the smallest thing there. */
+  over: string | undefined;
+  /** False until a host or input script has said where the pointer is. */
+  present: boolean;
 }
 
 export interface WorldSnapshot {
@@ -267,6 +289,8 @@ export interface WorldSnapshot {
   race?: Record<string, { lap: number; place: number; best: number; finished: boolean }>;
   /** The rhythm chart's tally, when the scene has a beat with notes. */
   notes?: { perfect: number; good: number; miss: number; combo: number; maxCombo: number; hit: number; total: number };
+  /** Where the pointer is, once there is one. */
+  pointer?: { x: number; y: number; down: boolean; over?: string };
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -328,6 +352,8 @@ export interface WorldSave {
     flags: Record<string, Flag>;
     conversation: Conversation | undefined;
     lockTouching: string[];
+    pointer: PointerState;
+    pointerInput: PointerInput | undefined;
   };
 }
 
@@ -409,6 +435,12 @@ export class World {
   private conversation: Conversation | undefined;
   /** player>lock pairs touching last frame, so "locked" fires once per touch. */
   private lockTouching = new Set<string>();
+  /** The canvas size, for screen points. */
+  readonly view: { width: number; height: number };
+  /** The pointer this frame. Read-only outside the world: hosts move it through the input they step on. */
+  readonly pointer: PointerState = { x: 0, y: 0, sx: 0, sy: 0, down: false, pressed: false, released: false, over: undefined, present: false };
+  /** The pointer as the input last gave it, so a point given on the screen stays there as the camera moves. */
+  private pointerInput: PointerInput | undefined;
   private readonly prefabs: Record<string, { components: Record<string, Record<string, unknown>> }>;
   private readonly reached = new Set<string>();
   /** Moves bodies; gameplay below only talks to it through velocities, grounded and overlaps. */
@@ -442,6 +474,7 @@ export class World {
     this.gravity = scene.world?.gravity ?? (this.dimensions === 3 ? DEFAULT_GRAVITY_3D : DEFAULT_GRAVITY);
     this.background = scene.world?.background ?? "#1d2333";
     this.seed = scene.world?.seed ?? 1;
+    this.view = options.view ?? { width: 960, height: 540 };
     this.scripts = options.scripts;
     this.prefabs = scene.prefabs ?? {};
     this.score = options.carry?.score ?? 0;
@@ -515,6 +548,7 @@ export class World {
     let pressed: ReadonlySet<Action> = new Set([...input].filter((action) => !this.previousInput.has(action)));
     this.previousInput = new Set(input);
     this.frame++;
+    this.updatePointer(input);
     if (this.over) return;
 
     // While talking the player stands still: the keys are the conversation's.
@@ -578,6 +612,7 @@ export class World {
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
       ...raceSnapshot(this.entities, this.frame),
       ...notesSnapshot(this.entities),
+      ...(this.pointer.present ? { pointer: { x: this.pointer.x, y: this.pointer.y, down: this.pointer.down, ...(this.pointer.over ? { over: this.pointer.over } : {}) } } : {}),
       entities,
     };
   }
@@ -621,6 +656,8 @@ export class World {
         flags: { ...this.flags },
         conversation: this.conversation ? { ...this.conversation } : undefined,
         lockTouching: [...this.lockTouching],
+        pointer: { ...this.pointer },
+        pointerInput: this.pointerInput ? { ...this.pointerInput } : undefined,
       },
     };
   }
@@ -656,6 +693,34 @@ export class World {
     Object.assign(this.flags, s.flags);
     this.conversation = s.conversation ? { ...s.conversation } : undefined;
     this.lockTouching = new Set(s.lockTouching);
+    Object.assign(this.pointer, s.pointer);
+    this.pointerInput = s.pointerInput ? { ...s.pointerInput } : undefined;
+  }
+
+  /** The camera's view as the simulation knows it: where the screen's top-left is in the world, and the zoom. */
+  screenView(): { x: number; y: number; zoom: number } {
+    if (this.dimensions === 3) return { x: 0, y: 0, zoom: 1 };
+    return cameraGoal(this.entities, this, this.view).view;
+  }
+
+  /** Moves the pointer to what this frame's input says (or keeps it where it was), and finds what's under it. */
+  private updatePointer(input: ReadonlySet<Action>): void {
+    const given = pointerOf(input);
+    const p = this.pointer;
+    const wasDown = p.down;
+    if (given) this.pointerInput = { ...given };
+    const g = this.pointerInput;
+    if (!g) return;
+    p.present = true;
+    const view = this.screenView();
+    p.x = g.x ?? view.x + (g.sx ?? 0) / view.zoom;
+    p.y = g.y ?? view.y + (g.sy ?? 0) / view.zoom;
+    p.sx = g.sx ?? (p.x - view.x) * view.zoom;
+    p.sy = g.sy ?? (p.y - view.y) * view.zoom;
+    p.down = g.down;
+    p.pressed = p.down && !wasDown;
+    p.released = !p.down && wasDown;
+    p.over = this.dimensions === 3 ? undefined : pointerTarget(this.entities, p)?.id;
   }
 
   private emit(event: EventPayload): void {
@@ -1037,6 +1102,11 @@ export class World {
       },
       get beat() {
         return beatView(world.entities, world.frame);
+      },
+      get pointer() {
+        const p = world.pointer;
+        const over = p.over === undefined ? undefined : world.get(p.over);
+        return { x: p.x, y: p.y, screenX: p.sx, screenY: p.sy, down: p.down, pressed: p.pressed, released: p.released, over: over ? world.handle(over) : undefined, present: p.present };
       },
       get: (id) => {
         const e = world.get(id);
