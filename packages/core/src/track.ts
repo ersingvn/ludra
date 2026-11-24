@@ -333,8 +333,18 @@ export interface FollowHost {
 function followPoints(host: FollowHost, e: Entity, f: FollowState): { points: number[][]; loop: boolean; name: string } | undefined {
   const is3D = host.dimensions === 3;
   if (Array.isArray(f.path) && f.path.length > 0) {
-    // A path of its own starts where the entity stands when its first point is somewhere else.
-    return { points: f.path, loop: false, name: "path" };
+    // A path of its own starts where the entity stands when its first point is somewhere else, so it
+    // walks to that point (a spawner's one-point path is "walk there") instead of jumping. Worked out
+    // on its first frame and kept in `found`, which is saved.
+    if (!f.found) {
+      const first = f.path[0]!;
+      // A walker on the ground in a side view only goes along x: its height is gravity's.
+      const level = !is3D && e.body?.type === "dynamic" && host.gravity > 0;
+      const here = is3D ? [e.transform.x, e.transform.y, e.transform.z] : [e.transform.x, level ? (first[1] ?? e.transform.y) : e.transform.y];
+      const there = here.every((v, i) => v === (first[i] ?? (i === 2 ? 0 : v)));
+      f.found = there ? f.path.map((q) => [...q]) : [here, ...f.path.map((q) => [...q])];
+    }
+    return f.found.length > 1 ? { points: f.found, loop: false, name: "path" } : undefined;
   }
   if (f.to) {
     if (!f.found) {

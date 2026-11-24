@@ -434,3 +434,24 @@ describe("look input", () => {
     assert.deepEqual(lookOf(s.at(1)), { dx: 5, dy: 0 });
   });
 });
+
+describe("follow from where it stands", () => {
+  const one = (follow: Record<string, unknown>) =>
+    scene({ world: { gravity: 0 }, entities: [{ id: "c", components: { transform: { x: 0, y: 0 }, body: { type: "kinematic", width: 10, height: 10 }, follow } }] });
+
+  test("a one-point path (a spawner's) walks there, then arrives and is removed", () => {
+    const w = new World(one({ path: [[100, 0]], speed: 50, end: "remove" }));
+    simulate(w, InputScript.parse(""), 60);
+    assert.ok(Math.abs(w.get("c")!.transform.x - 50) < 1e-6, `x ${w.get("c")!.transform.x}`);
+    simulate(w, InputScript.parse(""), 70);
+    assert.equal(w.get("c"), undefined);
+    assert.equal(events(w, "arrive").length, 1);
+  });
+
+  test("a path that starts elsewhere is walked to, not jumped to", () => {
+    const w = new World(one({ path: [[0, 100], [100, 100]], speed: 60 }));
+    simulate(w, InputScript.parse(""), 1);
+    const c = w.get("c")!;
+    assert.ok(Math.abs(c.transform.y - 1) < 1e-6 && c.transform.x === 0, `at ${c.transform.x}, ${c.transform.y}`);
+  });
+});
