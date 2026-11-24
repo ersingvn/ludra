@@ -1,5 +1,6 @@
-import { FPS, fuzz as play, parseDuration, World, type FuzzFinding, type FuzzResult } from "@ludra/core";
-import { relative } from "node:path";
+import { FPS, fuzz as play, parseDuration, unwinnableWaves, World, type FuzzFinding, type FuzzResult } from "@ludra/core";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fixed, paint } from "../format.ts";
 import { CliError, loadProject, requireGame } from "../project.ts";
 import { parse, positiveInteger, searchTime } from "./solve.ts";
@@ -41,11 +42,20 @@ export async function fuzz(dir: string, options: FuzzCommandOptions): Promise<nu
     throw new CliError((err as Error).message);
   }
   const elapsed = (Date.now() - started) / 1000;
+  // Waves with an enemy nothing can hurt can never be cleared, whatever anyone plays.
+  const sources = [...scripts.keys()].map((src) => {
+    try {
+      return readFileSync(join(project.dir, src), "utf8");
+    } catch {
+      return "";
+    }
+  });
+  const unwinnable = unwinnableWaves(scene, sources.some((code) => /\b(damage|kill|destroy)\(/.test(code)));
   // A level that can't be won is as broken as one that crashes.
-  const failed = result.crashes.length > 0 || result.softlocks.length > 0 || result.winnable === false;
+  const failed = result.crashes.length > 0 || result.softlocks.length > 0 || result.winnable === false || unwinnable.length > 0;
 
   if (options.json) {
-    console.log(JSON.stringify({ ...result, seconds: Math.round(elapsed * 100) / 100 }, null, 2));
+    console.log(JSON.stringify({ ...result, ...(scene.waves ? { unwinnableWaves: unwinnable } : {}), seconds: Math.round(elapsed * 100) / 100 }, null, 2));
     return failed ? 1 : 0;
   }
 
@@ -73,6 +83,15 @@ export async function fuzz(dir: string, options: FuzzCommandOptions): Promise<nu
     lines.push(`  Run \`ludra solve ${where}\` to see the closest a player gets.`);
   } else if (result.winnable === undefined && !options["no-softlocks"] && scene.entities.some((e) => e.components.goal)) {
     lines.push("", paint("dim", "Softlocks weren't checked: the first search for a win ran out of budget. `ludra solve` can say whether the level is winnable."));
+  }
+
+  for (const wave of unwinnable) {
+    lines.push("", `${paint("red", "✗ UNWINNABLE WAVE")} ${wave.wave}: it spawns ${wave.prefabs.map((p) => `"${p}"`).join(", ")} (team "${wave.team}"), and nothing in the game can hurt that team.`);
+    lines.push(`  ${paint("cyan", "fix:")} give the player a weapon that reaches it (a "shooter" whose projectile has "damage", a "melee"), or "damage" with "to": ["${wave.team}"].`);
+  }
+  if (result.waves) {
+    lines.push("", paint("bold", "Waves") + paint("dim", " (random play: reached / cleared; a careless player rarely clears hard ones)"));
+    for (const w of result.waves) lines.push(`  wave ${w.wave}: ${w.reached} / ${w.cleared}${w.reached > 0 && w.cleared === 0 ? paint("dim", "  never cleared by chance: prove it with a test") : ""}`);
   }
 
   if (result.deaths.length > 0) {

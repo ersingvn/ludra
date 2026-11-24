@@ -310,6 +310,20 @@ function describeEvent(event: GameEvent): string {
       return `picked "${event.text}" (choice ${event.choice} on line ${event.line})`;
     case "endtalk":
       return `the talk with ${event.entity} ends`;
+    case "hit":
+      return `${event.entity} hit by ${event.from}${event.by !== event.from ? ` (${event.by}'s)` : ""}: -${event.amount}, ${event.health} left`;
+    case "dead":
+      return `${event.entity} (${event.team}) died to ${event.from}`;
+    case "shoot":
+      return `${event.entity} fired${event.count > 1 ? ` ${event.count} shots` : ""}${event.hit ? `, the ray hit ${event.hit}` : ""}`;
+    case "swing":
+      return `${event.entity} strikes`;
+    case "spawn":
+      return `${event.spawner} spawned ${event.entity} (${event.prefab})`;
+    case "wave":
+      return `wave ${event.wave}${event.name ? ` "${event.name}"` : ""} starts`;
+    case "waveclear":
+      return `wave ${event.wave} cleared${event.last ? " (the last one)" : ""}`;
     case "custom":
       return `from ${event.entity}'s script${event.data === undefined ? "" : ` ${JSON.stringify(event.data)}`}`;
     default:

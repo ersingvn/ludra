@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { findPlayer, fuzz, InputScript, isSoundPreset, measureWindows, physicsEngineName, runTest, World, type SceneDef, type Script, type TestCase, type TestResult } from "@ludra/core";
+import { findPlayer, fuzz, InputScript, isSoundPreset, measureWindows, physicsEngineName, runTest, unkillableTeams, World, type SceneDef, type Script, type TestCase, type TestResult } from "@ludra/core";
 import { colorsOfProject, hasLeftPalette, missingFromDirection, offPalette, readDirection } from "../direction.ts";
 import { paint } from "../format.ts";
 import { collectFeedback } from "./feedback.ts";
@@ -44,7 +44,7 @@ const AREAS: Record<Area, string> = {
 };
 
 /** Events players cause or feel directly: silence on these reads as unfinished. */
-const IMPORTANT_EVENTS = new Set(["collect", "die", "stomp", "win", "gameover", "checkpoint", "jump", "spot", "talk", "pickup"]);
+const IMPORTANT_EVENTS = new Set(["collect", "die", "stomp", "win", "gameover", "checkpoint", "jump", "spot", "talk", "pickup", "hit", "dead", "wave"]);
 const LISTED = 5;
 
 interface SceneInfo {
@@ -173,6 +173,18 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
   const unheard = scene.entities.filter((e) => e.components.dialogue && !talkedTo.has(e.id)).map((e) => e.id);
   if (hasTests && unheard.length > 0) {
     add("issue", "proof", "R_UNTESTED_DIALOGUE", label, `No test talks to ${list(unheard)}, so nobody has played the conversation through.`, `Add a test that walks up, presses action and picks the choices (e.g. "inputs": "right:0.5s, action:2f, wait:0.2s, action:2f, down:2f, action:2f"), asserting "events.talk >= 1" and the flags or items it sets ("flags.<name> == ...").`);
+  }
+
+  // Waves no test plays through: nobody knows they can be beaten.
+  const clearedWaves = new Set(results.filter((r) => r.pass).flatMap((r) => r.waves ?? []));
+  const unplayed = (scene.waves ?? []).map((_, i) => i + 1).filter((n) => !clearedWaves.has(n));
+  if (hasTests && unplayed.length > 0) {
+    add("issue", "proof", "R_UNTESTED_WAVE", label, `No passing test clears wave${unplayed.length === 1 ? "" : "s"} ${list(unplayed.map(String))}, so nobody has shown ${unplayed.length === 1 ? "it" : "they"} can be beaten.`, `Add a test that plays through (an autopilot script, or inputs that fire and dodge) and asserts "events.waveclear >= ${Math.max(...unplayed)}" and "alive.enemy == 0".`);
+  }
+  // Something with health nothing can hurt: an enemy that can't be killed, a wave that never ends.
+  const scripted = [...sources.values()].some((code) => /\b(damage|kill|destroy)\(/.test(code));
+  for (const { team, ids } of unkillableTeams(scene, scripted)) {
+    add("issue", "fair", "R_UNKILLABLE", label, `Nothing can hurt the "${team}" team (${list(ids)}): no bullet, sword, spike or script deals damage to it, so it can never be killed.`, `Give the player a way: a "shooter" whose projectile has "damage", a "melee", or "damage" with "to": ["${team}"]. Or, if it is meant to be invulnerable, remove its "health".`);
   }
 
   // ---------------------------------------------------------------- feel

@@ -8,6 +8,7 @@ import {
   PARTICLE_FIELDS,
   SCRIPT_API_REFERENCE,
   DIALOGUE_REFERENCE,
+  WAVES_REFERENCE,
   SOUND_PRESETS,
   SOUND_REFERENCE,
   type FieldSpec,
@@ -26,8 +27,13 @@ export function components(name: string | undefined, options: { json?: boolean }
     else console.log(`${paint("bold", "sounds and music")} (scene level, plus the script sound hook)\n\n${SOUND_REFERENCE.replace(/^/gm, "  ")}`);
     return 0;
   }
+  if (name === "waves") {
+    if (options.json) console.log(JSON.stringify({ waves: WAVES_REFERENCE }, null, 2));
+    else console.log(`${paint("bold", "waves")} (scene level)\n\n${WAVES_REFERENCE.replace(/^/gm, "  ")}`);
+    return 0;
+  }
   if (name !== undefined && name !== "effects" && !isComponentName(name)) {
-    throw new CliError(`Unknown component "${name}". Components: ${COMPONENT_NAMES.join(", ")}, plus "effects" for scene effects and "sounds" for sounds and music.`);
+    throw new CliError(`Unknown component "${name}". Components: ${COMPONENT_NAMES.join(", ")}, plus "effects" for scene effects, "sounds" for sounds and music, "waves" for enemy waves.`);
   }
   const names = name === undefined ? COMPONENT_NAMES : isComponentName(name) ? [name] : [];
   const showEffects = name === undefined || name === "effects";
@@ -48,6 +54,7 @@ export function components(name: string | undefined, options: { json?: boolean }
     else if (n === "script") console.log(paint("dim", "  Run `ludra components script` for the script API."));
     if (n === "dialogue" && name === "dialogue") console.log(`\n${DIALOGUE_REFERENCE.replace(/^/gm, "  ")}`);
     else if (n === "dialogue") console.log(paint("dim", "  Run `ludra components dialogue` for lines and choices."));
+    if (n === "spawner" || n === "health") console.log(paint("dim", "  Run `ludra components waves` for the scene's enemy waves."));
     console.log();
   }
 
