@@ -1,0 +1,75 @@
+{
+  "name": "Night Run",
+  "world": { "width": 480, "height": 640, "gravity": 0, "background": "#0b0f24", "lives": 3 },
+  "effects": {
+    "hit": { "sound": "hit", "shake": 2 },
+    "dead": { "sound": "explosion", "particles": { "count": 16, "color": "#ffb347" } },
+    "shoot": { "sound": "blip" },
+    "wave": { "sound": "powerup" },
+    "die": { "sound": "explosion", "shake": 8 }
+  },
+  "prefabs": {
+    "bolt": {
+      "description": "The ship's shot: straight up, gone at the first thing it hits.",
+      "components": {
+        "body": { "type": "kinematic", "width": 4, "height": 14, "sensor": true },
+        "sprite": { "color": "#9ff7ff" },
+        "projectile": { "speed": 720, "life": 1 },
+        "damage": { "amount": 1, "to": ["enemy"] }
+      }
+    },
+    "spark": {
+      "description": "An enemy shot: slow enough to read and dodge.",
+      "components": {
+        "body": { "type": "kinematic", "width": 8, "height": 8, "sensor": true },
+        "sprite": { "color": "#ff6b9a", "shape": "circle" },
+        "projectile": { "speed": 160, "life": 4 },
+        "damage": { "amount": 1, "to": ["player"] }
+      }
+    },
+    "drone": {
+      "description": "Drifts down its lane, rams the ship if it can.",
+      "components": {
+        "body": { "type": "kinematic", "width": 28, "height": 22, "sensor": true },
+        "sprite": { "color": "#ff9f43" },
+        "health": { "max": 2, "score": 10 },
+        "damage": { "amount": 1, "to": ["player"] },
+        "follow": { "speed": 70, "end": "remove" }
+      }
+    },
+    "warden": {
+      "description": "The boss: sits at the top and spins rings of sparks.",
+      "components": {
+        "body": { "type": "kinematic", "width": 64, "height": 40, "sensor": true },
+        "sprite": { "color": "#c56cf0" },
+        "health": { "max": 24, "score": 200 },
+        "shooter": { "projectile": "spark", "rate": 0.8, "aim": 90, "delay": 1, "pattern": { "count": 10, "spread": 360, "spin": 30 } }
+      }
+    }
+  },
+  "waves": [
+    {
+      "name": "Scouts",
+      "spawn": [{ "prefab": "drone", "count": 4, "every": 0.6, "x": 240, "y": -20, "path": [[240, 700]] }]
+    },
+    {
+      "name": "Warden",
+      "delay": 1,
+      "spawn": [{ "prefab": "warden", "x": 240, "y": 90 }],
+      "win": true
+    }
+  ],
+  "entities": [
+    {
+      "id": "ship",
+      "components": {
+        "transform": { "x": 240, "y": 580 },
+        "body": { "type": "kinematic", "width": 22, "height": 22 },
+        "sprite": { "color": "#4dd2ff" },
+        "topdown": { "speed": 240 },
+        "health": { "max": 3, "invulnerable": 1.2 },
+        "shooter": { "projectile": "bolt", "rate": 8, "aim": -90 }
+      }
+    }
+  ]
+}
