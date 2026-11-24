@@ -58,6 +58,10 @@ export interface ScriptEntity {
    * `<id>.state.<key>`, for example `"door.state.open == true"`.
    */
   readonly state: Record<string, unknown>;
+  /** Its `card` (face, back, up, suit, rank writable: turn it over with self.card.up = true), or undefined. */
+  readonly card: { face: string; back: string; up: boolean; suit: string; rank: number; readonly pile: string; readonly order: number } | undefined;
+  /** Its `ui` element (text, value, enabled, visible, color, background, image, max writable), or undefined. */
+  readonly ui: { text: string; value: string; enabled: boolean; visible: boolean; color: string; background: string; image: string; max: number; readonly type: string } | undefined;
   has(component: string): boolean;
   /** True when this entity overlaps or touches the other one. */
   touches(other: ScriptEntity | string): boolean;
@@ -124,6 +128,24 @@ export interface ScriptWorld {
    * Input scripts move it: "click:200,120", "drag:100,100>300,100:0.5s".
    */
   readonly pointer: ScriptPointer;
+  /** What the player has selected (`clickable` with select: a click, or a box drawn round them), in order. */
+  readonly selected: ScriptEntity[];
+  /** Selects these (fires "select" when it changes); world.select([]) clears it. */
+  select(targets: ScriptEntity | string | (ScriptEntity | string)[]): void;
+  /**
+   * A pile of cards by name (`pile` entities lay them out; `card.pile` starts a card in one). A name
+   * nothing uses yet is an empty pile. Shuffles use the world's seed, so a game deals the same way
+   * every run: world.deck("draw").shuffle(); world.deck("draw").draw("hand", 5).
+   */
+  deck(name: string): ScriptPile;
+  /** The scene's grid (scene "grid", or gridMove things): cells, moves, match and fall helpers. Undefined without one. */
+  readonly grid: ScriptGrid | undefined;
+  /** Turns played so far (scene "turns"). */
+  readonly turn: number;
+  /** Takes back the last grid move (puzzles): every gridMove jumps back. Fires "undo". False when there's nothing to undo. */
+  undo(): boolean;
+  /** Ends the player's turn: every gridMove with ai takes its steps. Fires "turn". */
+  endTurn(): void;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */
   all(component?: string): ScriptEntity[];
@@ -204,6 +226,57 @@ export interface ScriptWorld {
    * don't cover. Rapier runs y-up, so convert points with toRapier/fromRapier.
    */
   readonly physics: { readonly name: string; readonly raw: unknown };
+}
+
+/** A pile of cards, bottom first. Every change lays the cards out again and fires "deal" for each card moved. */
+export interface ScriptPile {
+  readonly name: string;
+  readonly size: number;
+  /** Bottom first. */
+  cards(): ScriptEntity[];
+  /** The top card, or undefined when empty. */
+  top(): ScriptEntity | undefined;
+  has(card: ScriptEntity | string): boolean;
+  shuffle(): void;
+  /** Moves the top `n` (default 1) cards onto pile `to`, one at a time; returns them, top first. */
+  draw(to: string, n?: number): ScriptEntity[];
+  /** Puts a card on this pile: on top, or at index `at` (0 = bottom). */
+  put(card: ScriptEntity | string, at?: number): void;
+  /** The pile any card is in. */
+  pileOf(card: ScriptEntity | string): string | undefined;
+}
+
+/** The scene grid as scripts see it. Cells are { col, row } from the top-left; a step is one cell. */
+export interface ScriptGrid {
+  readonly cell: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** Moves the player has made (undone ones taken off). */
+  readonly moves: number;
+  /** The cell an entity is in (a gridMove's own cell, else the one its centre is over). */
+  cellOf(entity: ScriptEntity | string): { col: number; row: number } | undefined;
+  /** The cell a point is in, e.g. world.grid.toCell(world.pointer.x, world.pointer.y). */
+  toCell(x: number, y: number): { col: number; row: number };
+  /** The px centre of a cell. */
+  center(col: number, row: number): { x: number; y: number };
+  /** The gridMove things in a cell. */
+  at(col: number, row: number): ScriptEntity[];
+  /** No wall and no solid gridMove there, and inside the grid. */
+  free(col: number, row: number): boolean;
+  /** A wall (a static solid body, tilemap tiles included) or outside the grid. */
+  wall(col: number, row: number): boolean;
+  /** One step, with the same rules as a key (push, slide, walls) and undoable. False when blocked. */
+  move(entity: ScriptEntity | string, dx: number, dy: number): boolean;
+  /** Puts a gridMove in a cell at once. */
+  place(entity: ScriptEntity | string, col: number, row: number): void;
+  /** Swaps two gridMove things' cells (match-3), gliding. */
+  swap(a: ScriptEntity | string, b: ScriptEntity | string): boolean;
+  /** Runs of `min` (default 3) or more of the same gridMove kind in a row or column; touching runs are one group. */
+  matches(min?: number): ScriptEntity[][];
+  /** Gravity per column: every non-player gridMove with a kind falls to the lowest free cell. Returns how many moved. */
+  fall(): number;
+  /** Rows whose every open cell holds a gridMove (falling blocks clear them), top to bottom. */
+  fullRows(): number[];
 }
 
 export interface ScriptPointer {
@@ -367,6 +440,8 @@ export interface Script {
   update?(ctx: ScriptContext): void;
   /** Runs when this entity starts touching another one (after physics). */
   touch?(ctx: ScriptContext, other: ScriptEntity): void;
+  /** Runs when the pointer clicks this entity (a `clickable` or a `ui` button), before `update`. */
+  click?(ctx: ScriptContext): void;
   /**
    * Paints this entity in world space, every rendered frame, right after its sprite
    * (or instead of one: an entity without a sprite is drawn only by this hook).
@@ -395,7 +470,7 @@ export interface Script {
   render?(ctx: RenderContext): void;
 }
 
-export const SCRIPT_HOOKS = ["start", "update", "touch", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
+export const SCRIPT_HOOKS = ["start", "update", "touch", "click", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
 
 /** Printed by `ludra components script`. Keep in sync with the interfaces above. */
 export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "import type" is allowed: scripts run without a bundler.
@@ -405,6 +480,7 @@ export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "
     start(ctx) {},           // once, on the entity's first frame
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
+    click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)
     draw(ctx) {},            // paint this entity in world space (browser only, every rendered frame)
     drawUI(ctx) {},          // paint screen-space UI; replaces the default HUD and win screen
     drawMenu(ctx) {},        // paint the pause / title menu yourself (ctx.menu: title, items, selected)
@@ -417,6 +493,14 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
               has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
+              card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
+ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
+              selected, select(entities)   what clickable { select: true } things are selected (click or box)
+              deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
+              grid              cell, columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+                                free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
+                                matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
+              undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")
 ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score, lives (read/write)
               items.get(name), items.add(name, n?), items.take(name, n?) -> bool, items.all()   the inventory
               flags             story state: world.flags.metSmith = true; if (world.flags.quest === "done") ...

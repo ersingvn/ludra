@@ -79,7 +79,50 @@ import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL,
 import { createPhysics, physicsEngineName } from "./engines.ts";
 import { cameraGoal, type CameraZone } from "./camera.ts";
 import { pointerOf, type PointerInput } from "./input.ts";
-import { pointerTarget } from "./ui.ts";
+import {
+  cloneInteraction,
+  fillText,
+  layoutPiles,
+  moveCard,
+  newInteraction,
+  pileOf,
+  pointerTarget,
+  select,
+  setUpPiles,
+  shuffle,
+  updateInteraction,
+  type Card,
+  type Clickable,
+  type InteractionHost,
+  type InteractionState,
+  type Pile,
+  type UIElement,
+} from "./ui.ts";
+import {
+  cellAt,
+  cellCenter,
+  endTurn,
+  fall,
+  findMatches,
+  freeCell,
+  fullRows,
+  isWall,
+  moversAt,
+  newGridState,
+  placeMover,
+  resolveGrid,
+  resolveTurns,
+  scriptedStep,
+  swap,
+  undo,
+  updateGrid,
+  type GridDef,
+  type GridHost,
+  type GridMove,
+  type GridMoveState,
+  type GridState,
+  type TurnsDef,
+} from "./grid.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
 import { at, feet, type PhysicsEngine, type PhysicsHost } from "./physics.ts";
 import { FIXED_DT } from "./time.ts";
@@ -196,6 +239,17 @@ export interface Entity {
   beat?: BeatState;
   /** A plane or a ship the player flies. */
   flight?: FlightState;
+  /** The pointer can click, drag or select it. */
+  clickable?: Clickable;
+  /** A screen-space element: button, panel, text, bar or slot. */
+  ui?: UIElement;
+  card?: Card;
+  /** Where a pile of cards lies. */
+  pile?: Pile;
+  /** Moves a cell at a time on the scene's grid. */
+  gridMove?: GridMoveState;
+  /** A cell that wants a pushable mover on it (sokoban). */
+  gridTarget?: Record<string, never>;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -247,6 +301,27 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "beat"; entity: string; beat: number }
   /** A chart note was judged: `judge` perfect, good or miss; `offset` seconds late (negative: early); `note` its index. */
   | { type: "note"; entity: string; lane: string; judge: "perfect" | "good" | "miss"; offset: number; note: number }
+  /** The pointer clicked a clickable or a ui button (pressed and let go on it). */
+  | { type: "click"; entity: string }
+  /** The pointer came over a clickable or a ui element. */
+  | { type: "hover"; entity: string }
+  /** A drag began / ended. `on` is what it was let go over (null for nothing), `pile` the pile that took it. */
+  | { type: "drag"; entity: string }
+  | { type: "drop"; entity: string; on: string | null; pile?: string }
+  /** The selection changed (`ids`, in order); `entity` is the first, or "" for none. */
+  | { type: "select"; entity: string; ids: string[] }
+  /** A click on the ground with something selected: "go there". */
+  | { type: "command"; entity: string; ids: string[] }
+  /** A card went from one pile to another (`from` null when it was in none). */
+  | { type: "deal"; entity: string; from: string | null; to: string }
+  /** A gridMove went to a cell; something was pushed (`by` pushed it); a mover was stopped by a solid one (`other`). */
+  | { type: "move"; entity: string; col: number; row: number }
+  | { type: "push"; entity: string; by: string; col: number; row: number }
+  | { type: "bump"; entity: string; other: string }
+  /** world.undo() or the undo key took a move back (`moves`: the count now). */
+  | { type: "undo"; entity: string; moves: number }
+  /** A new turn began (scene `turns`). */
+  | { type: "turn"; entity: string; turn: number }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
   /** hit, dead, shoot, swing, spawn, wave, waveclear: see combat.ts. */
@@ -332,6 +407,12 @@ export interface WorldSnapshot {
   notes?: { perfect: number; good: number; miss: number; combo: number; maxCombo: number; hit: number; total: number };
   /** Where the pointer is, once there is one. */
   pointer?: { x: number; y: number; down: boolean; over?: string };
+  /** Card piles (card ids, bottom first) in a scene with cards, and the selection while something is selected. */
+  piles?: Record<string, string[]>;
+  selected?: string[];
+  /** Grid games: moves made, and turns played when the scene has turns. */
+  moves?: number;
+  turn?: number;
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -398,6 +479,8 @@ export interface WorldSave {
     waves: WavesState | undefined;
     pointer: PointerState;
     pointerInput: PointerInput | undefined;
+    interaction: InteractionState;
+    gridState: GridState;
   };
 }
 
@@ -485,6 +568,12 @@ export class World {
   readonly pointer: PointerState = { x: 0, y: 0, sx: 0, sy: 0, down: false, pressed: false, released: false, over: undefined, present: false };
   /** The pointer as the input last gave it, so a point given on the screen stays there as the camera moves. */
   private pointerInput: PointerInput | undefined;
+  /** Clicks, drags, the selection and card piles (see ui.ts). Read it; change it through the script API. */
+  interaction: InteractionState = newInteraction();
+  /** The scene's grid, when it has one (or has gridMove things), its turns, and moves, turn and undo history. */
+  gridDef: GridDef | undefined;
+  readonly turns: TurnsDef | undefined;
+  gridState: GridState = newGridState();
   private readonly prefabs: Record<string, { components: Record<string, Record<string, unknown>> }>;
   private readonly reached = new Set<string>();
   /** Moves bodies; gameplay below only talks to it through velocities, grounded and overlaps. */
@@ -525,6 +614,8 @@ export class World {
     this.background = scene.world?.background ?? "#1d2333";
     this.seed = scene.world?.seed ?? 1;
     this.view = options.view ?? { width: 960, height: 540 };
+    this.turns = resolveTurns(scene.turns);
+    if (scene.grid || scene.turns || scene.entities.some((e) => e.components.gridMove)) this.gridDef = resolveGrid(scene.grid, this);
     this.scripts = options.scripts;
     this.prefabs = scene.prefabs ?? {};
     this.score = options.carry?.score ?? 0;
@@ -550,6 +641,7 @@ export class World {
     this.musicTempo = typeof scene.music === "object" && scene.music !== null && scene.music.src === undefined ? (scene.music.tempo ?? 110) : undefined;
     this.entities = [];
     for (const def of scene.entities) this.entities.push(this.createEntity(def));
+    if (this.entities.some((e) => e.card || e.pile)) setUpPiles(this.entities, this.interaction, () => this.random());
     if (options.checkpoint !== undefined) this.startAtCheckpoint(options.checkpoint);
   }
 
@@ -602,6 +694,8 @@ export class World {
     this.frame++;
     this.updatePointer(input);
     if (this.over) return;
+    updateInteraction(this.interactionHost());
+    if (this.over) return;
 
     // While talking the player stands still: the keys are the conversation's.
     if (this.updateDialogue(pressed)) input = pressed = NO_INPUT;
@@ -611,6 +705,7 @@ export class World {
     this.updateTopdown(input);
     this.updateVehicles(input, pressed);
     this.updateBeats(pressed);
+    if (this.gridDef) updateGrid(this.gridHost(), input, pressed);
     if (this.over) return;
     this.updateScripts(input, pressed);
     if (this.over) return;
@@ -680,6 +775,9 @@ export class World {
       ...(this.waves ? { wave: currentWave(this.waves) } : {}),
       ...raceSnapshot(this.entities, this.frame),
       ...notesSnapshot(this.entities),
+      ...(this.gridDef ? { moves: this.gridState.moves, ...(this.turns ? { turn: this.gridState.turn } : {}) } : {}),
+      ...(Object.keys(this.interaction.piles).length > 0 ? { piles: JSON.parse(JSON.stringify(this.interaction.piles)) as Record<string, string[]> } : {}),
+      ...(this.interaction.selected.length > 0 ? { selected: [...this.interaction.selected] } : {}),
       ...(this.pointer.present ? { pointer: { x: this.pointer.x, y: this.pointer.y, down: this.pointer.down, ...(this.pointer.over ? { over: this.pointer.over } : {}) } } : {}),
       entities,
     };
@@ -727,6 +825,8 @@ export class World {
         waves: copyWaves(this.waves),
         pointer: { ...this.pointer },
         pointerInput: this.pointerInput ? { ...this.pointerInput } : undefined,
+        interaction: cloneInteraction(this.interaction),
+        gridState: JSON.parse(JSON.stringify(this.gridState)) as GridState,
       },
     };
   }
@@ -765,6 +865,171 @@ export class World {
     this.waves = copyWaves(s.waves);
     Object.assign(this.pointer, s.pointer);
     this.pointerInput = s.pointerInput ? { ...s.pointerInput } : undefined;
+    this.interaction = cloneInteraction(s.interaction);
+    this.gridState = JSON.parse(JSON.stringify(s.gridState)) as GridState;
+  }
+
+  private gridView: GridHost | undefined;
+
+  /** What grid.ts needs of the world. */
+  private gridHost(): GridHost {
+    if (this.gridView) return this.gridView;
+    const world = this;
+    this.gridView = {
+      get entities() {
+        return world.entities;
+      },
+      get grid() {
+        return (world.gridDef ??= resolveGrid(undefined, world));
+      },
+      turns: this.turns,
+      get state() {
+        return world.gridState;
+      },
+      get: (id) => world.get(id),
+      event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: 0, y: 0 }), ...extra } as EventPayload),
+      win: (by) => {
+        if (world.won) return;
+        world.won = true;
+        world.emit({ type: "win", entity: by?.id ?? "grid", goal: "grid", ...(by ? world.at(by) : { x: 0, y: 0 }) });
+      },
+      random: () => world.random(),
+    };
+    return this.gridView;
+  }
+
+  /** world.grid for scripts. */
+  private gridApi(): ScriptWorld["grid"] {
+    const world = this;
+    const host = () => world.gridHost();
+    const mover = (target: ScriptEntity | string, what: string) => {
+      const e = world.resolve(target);
+      if (!e?.gridMove) throw world.misuse(`world.grid.${what}: ${typeof target === "string" ? `"${target}"` : "that entity"} has no gridMove component.`);
+      return e;
+    };
+    const handles = (list: readonly Entity[]) => list.map((e) => world.handle(e));
+    return {
+      get cell() {
+        return host().grid.cell;
+      },
+      get columns() {
+        return host().grid.columns;
+      },
+      get rows() {
+        return host().grid.rows;
+      },
+      get moves() {
+        return world.gridState.moves;
+      },
+      cellOf: (target) => {
+        const e = world.resolve(target);
+        if (!e) return undefined;
+        return e.gridMove ? { col: e.gridMove.col, row: e.gridMove.row } : cellAt(host().grid, e.transform.x, e.transform.y);
+      },
+      toCell: (x, y) => cellAt(host().grid, x, y),
+      center: (col, row) => cellCenter(host().grid, col, row),
+      at: (col, row) => handles(moversAt(world.entities, col, row)),
+      free: (col, row) => freeCell(host(), col, row),
+      wall: (col, row) => isWall(host(), col, row),
+      move: (target, dx, dy) => {
+        world.guard("world.grid.move");
+        if (![dx, dy].every((v) => Number.isInteger(v)) || Math.abs(dx) + Math.abs(dy) !== 1) throw world.misuse("world.grid.move moves one cell: dx, dy is one of 1,0 / -1,0 / 0,1 / 0,-1.");
+        return scriptedStep(host(), mover(target, "move"), dx, dy);
+      },
+      place: (target, col, row) => {
+        world.guard("world.grid.place");
+        const e = mover(target, "place");
+        const c = cellCenter(host().grid, col, row);
+        Object.assign(e.gridMove!, { col, row, glide: 0, glideFrames: 0, fromX: c.x, fromY: c.y });
+        e.transform.x = c.x;
+        e.transform.y = c.y;
+      },
+      swap: (a, b) => {
+        world.guard("world.grid.swap");
+        return swap(host(), mover(a, "swap"), mover(b, "swap"));
+      },
+      matches: (min = 3) => findMatches(world.entities, min).map(handles),
+      fall: () => {
+        world.guard("world.grid.fall");
+        return fall(host());
+      },
+      fullRows: () => fullRows(host()),
+    };
+  }
+
+  private interactionView: InteractionHost | undefined;
+
+  /** What ui.ts needs of the world to run clicks, drags, selection and piles. */
+  private interactionHost(): InteractionHost {
+    if (this.interactionView) return this.interactionView;
+    const world = this;
+    this.interactionView = {
+      get entities() {
+        return world.entities;
+      },
+      get pointer() {
+        return world.pointer;
+      },
+      get view() {
+        return world.view;
+      },
+      get state() {
+        return world.interaction;
+      },
+      get: (id) => world.get(id),
+      event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: world.pointer.x, y: world.pointer.y }), ...extra } as EventPayload),
+      clicked: (entity) => {
+        if (entity.script?.module.click) world.callHook(entity, "click");
+      },
+      custom: (name, entity) => world.emit({ type: "custom", name, entity: entity.id, x: world.pointer.x, y: world.pointer.y }),
+      goto: (scene, entity) => {
+        if (world.exit !== undefined) return;
+        world.exit = scene;
+        world.emit({ type: "goto", entity: entity.id, scene, x: world.pointer.x, y: world.pointer.y });
+      },
+      random: () => world.random(),
+    };
+    return this.interactionView;
+  }
+
+  /** A ui element's text with its {placeholders} filled from the game: {score}, {items.coin}, {state.hp}... */
+  uiText(e: Entity): string {
+    return e.ui ? fillText(e.ui.text, (key) => this.lookUp(key, e)) : "";
+  }
+
+  /** A bar's value: what its `value` names ("score", "flags.hp", "state.charge"...), as a number. */
+  uiValue(e: Entity): number | undefined {
+    if (!e.ui?.value) return undefined;
+    const v = Number(this.lookUp(e.ui.value, e));
+    return Number.isFinite(v) ? v : undefined;
+  }
+
+  /** A value of the game by name, for ui text and bars. */
+  private lookUp(key: string, self: Entity): unknown {
+    const [head = "", ...rest] = key.split(".");
+    const name = rest.join(".");
+    switch (head) {
+      case "score":
+        return this.score;
+      case "lives":
+        return this.lives;
+      case "deaths":
+        return this.deaths;
+      case "time":
+        return this.time;
+      case "selected":
+        return this.interaction.selected.length;
+      case "items":
+        return this.items[name] ?? 0;
+      case "flags":
+        return this.flags[name];
+      case "state":
+        return self.state[name];
+      case "pile":
+        return this.interaction.piles[name]?.length ?? 0;
+      default:
+        return undefined;
+    }
   }
 
   /** The camera's view as the simulation knows it: where the screen's top-left is in the world, and the zoom. */
@@ -790,7 +1055,7 @@ export class World {
     p.down = g.down;
     p.pressed = p.down && !wasDown;
     p.released = !p.down && wasDown;
-    p.over = this.dimensions === 3 ? undefined : pointerTarget(this.entities, p)?.id;
+    p.over = this.dimensions === 3 ? undefined : pointerTarget(this.entities, p, this.view)?.id;
   }
 
   private emit(event: EventPayload): void {
@@ -810,6 +1075,10 @@ export class World {
     const entity = createEntity(def);
     createCombat(entity, def.components, this.dimensions);
     createSpawn(entity, def.components, this.dimensions);
+    if (def.components.gridMove) {
+      this.gridDef ??= resolveGrid(undefined, this);
+      entity.gridMove = placeMover(entity, resolveComponent<GridMove>("gridMove", def.components.gridMove), this.gridDef);
+    }
     if (entity.chase && this.dimensions === 3) {
       // The defaults are pixels; a 3D world is in metres. A hunter left at 120 m/s would teleport.
       const given = (def.components.chase ?? {}) as Record<string, unknown>;
@@ -881,7 +1150,7 @@ export class World {
     }
   }
 
-  private callHook(entity: Entity, hook: "start" | "update" | "touch", other?: ScriptEntity): void {
+  private callHook(entity: Entity, hook: "start" | "update" | "touch" | "click", other?: ScriptEntity): void {
     const script = entity.script!;
     const fn = script.module[hook];
     if (!fn) return;
@@ -1111,6 +1380,12 @@ export class World {
         // A frozen copy while drawing, so a draw hook can't write game state by accident.
         return world.drawing ? Object.freeze({ ...e.state }) : e.state;
       },
+      get card() {
+        return e.card ? world.componentView(e.card, { face: "string", back: "string", up: "boolean", suit: "string", rank: "number" }, "card") : undefined;
+      },
+      get ui() {
+        return e.ui ? world.componentView(e.ui, { text: "string", value: "string", enabled: "boolean", visible: "boolean", color: "string", background: "string", image: "string", max: "number" }, "ui") : undefined;
+      },
       has(component: string) {
         return component === "transform" || (component in e && (e as unknown as Record<string, unknown>)[component] !== undefined);
       },
@@ -1121,6 +1396,24 @@ export class World {
     };
     this.handles.set(e, handle);
     return handle;
+  }
+
+  /** A component as scripts see it: every field readable, the listed ones writable (with their type checked), none while drawing. */
+  private componentView<T extends object>(component: T, writable: Record<string, "string" | "number" | "boolean">, name: string): T {
+    const world = this;
+    return new Proxy(component, {
+      set(target, key, value) {
+        world.guard(`Setting ${name}.${String(key)}`);
+        const type = typeof key === "string" ? writable[key] : undefined;
+        if (!type) throw world.misuse(`${name}.${String(key)} can't be changed by scripts. These can: ${Object.keys(writable).join(", ")}.`);
+        if (typeof value !== type || (type === "number" && !Number.isFinite(value))) throw world.misuse(`${name}.${String(key)} must be a ${type}, got ${JSON.stringify(value)}.`);
+        (target as Record<string, unknown>)[key as string] = value;
+        return true;
+      },
+      deleteProperty() {
+        throw world.misuse(`${name} fields can't be deleted.`);
+      },
+    });
   }
 
   private resolve(target: ScriptEntity | string): Entity | undefined {
@@ -1186,6 +1479,35 @@ export class World {
       },
       get beat() {
         return beatView(world.entities, world.frame);
+      },
+      get selected() {
+        return world.interaction.selected.flatMap((id) => {
+          const e = world.get(id);
+          return e ? [world.handle(e)] : [];
+        });
+      },
+      select: (targets) => {
+        world.guard("world.select");
+        const ids = [targets ?? []].flat().map((t) => world.resolve(t)?.id).filter((id): id is string => id !== undefined);
+        select(world.interactionHost(), ids);
+      },
+      deck: (name) => {
+        if (typeof name !== "string" || name === "") throw world.misuse('world.deck needs a pile name, e.g. world.deck("draw").');
+        return world.pileApi(name);
+      },
+      get grid() {
+        return world.gridDef ? world.gridApi() : undefined;
+      },
+      get turn() {
+        return world.gridState.turn;
+      },
+      undo: () => {
+        world.guard("world.undo");
+        return world.gridDef ? undo(world.gridHost()) : false;
+      },
+      endTurn: () => {
+        world.guard("world.endTurn");
+        endTurn(world.gridHost());
       },
       get pointer() {
         const p = world.pointer;
@@ -1390,6 +1712,58 @@ export class World {
     const entry = { grid, x0, z0 };
     this.navGrids3D.set(key, entry);
     return entry;
+  }
+
+  /** world.deck(name): a pile of cards for scripts. Every change lays the cards out again and fires "deal". */
+  private pileApi(name: string): ReturnType<ScriptWorld["deck"]> {
+    const world = this;
+    const cards = () => world.interaction.piles[name] ?? [];
+    const card = (target: ScriptEntity | string, what: string) => {
+      const e = world.resolve(target);
+      if (!e?.card) throw world.misuse(`world.deck("${name}").${what}: ${typeof target === "string" ? `"${target}"` : "that entity"} is not a card (it needs a "card" component).`);
+      return e;
+    };
+    const handles = (ids: readonly string[]) => ids.flatMap((id) => {
+      const e = world.get(id);
+      return e ? [world.handle(e)] : [];
+    });
+    return {
+      name,
+      get size() {
+        return cards().length;
+      },
+      cards: () => handles(cards()),
+      top: () => handles(cards().slice(-1))[0],
+      has: (target) => {
+        const e = world.resolve(target);
+        return !!e && cards().includes(e.id);
+      },
+      shuffle: () => {
+        world.guard("world.deck().shuffle");
+        world.interaction.piles[name] ??= [];
+        shuffle(world.interaction.piles[name]!, () => world.random());
+        layoutPiles(world.entities, world.interaction);
+      },
+      draw: (to, n = 1) => {
+        world.guard("world.deck().draw");
+        if (typeof to !== "string" || to === "") throw world.misuse(`world.deck("${name}").draw needs the pile to draw into, e.g. .draw("hand", 5).`);
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 0) throw world.misuse(`world.deck("${name}").draw: n must be a whole number ≥ 0.`);
+        const taken = n === 0 ? [] : cards().slice(-n).reverse();
+        for (const id of taken) moveCard(world.interactionHost(), id, to);
+        layoutPiles(world.entities, world.interaction);
+        return handles(taken);
+      },
+      put: (target, at) => {
+        world.guard("world.deck().put");
+        const e = card(target, "put");
+        moveCard(world.interactionHost(), e.id, name, at);
+        layoutPiles(world.entities, world.interaction);
+      },
+      pileOf: (target) => {
+        const e = world.resolve(target);
+        return e ? pileOf(world.interaction, e.id) : undefined;
+      },
+    };
   }
 
   private itemsView: ScriptWorld["items"] | undefined;
@@ -2250,6 +2624,11 @@ function createEntity(def: EntityDef): Entity {
   if (c.mesh) entity.mesh = resolveComponent<Mesh>("mesh", c.mesh);
   if (c.light) entity.light = resolveComponent<Light>("light", c.light);
   if (c.camera3d) entity.camera3d = resolveComponent<Camera3D>("camera3d", c.camera3d);
+  if (c.clickable) entity.clickable = resolveComponent<Clickable>("clickable", c.clickable);
+  if (c.ui) entity.ui = resolveComponent<UIElement>("ui", c.ui);
+  if (c.card) entity.card = { ...resolveComponent<Card>("card", c.card), order: 0 };
+  if (c.pile) entity.pile = resolveComponent<Pile>("pile", c.pile);
+  if (c.gridTarget) entity.gridTarget = {};
   if (c.tween) {
     entity.tweens = (Array.isArray(c.tween) ? c.tween : [c.tween]).map((t) => {
       const spec = resolveComponent<Tween>("tween", t as Record<string, unknown>);

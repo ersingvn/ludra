@@ -56,3 +56,24 @@ export { gateIndices, nearestOnPath, pathShape, pointAlong, raceDistance, raceVi
 export { normalizeDegrees, type Driver, type Vehicle, type VehicleControl, type VehicleState } from "./vehicle.ts";
 export { beatView, chartNotes, type BeatState, type BeatView, type Judgement, type Note, type Tally } from "./beat.ts";
 export { RACE_CHOICES, racePlayer, solveRace, type RaceSolveOptions, type RaceSolveResult } from "./race.ts";
+export {
+  cellAt,
+  cellCenter,
+  DIRECTIONS,
+  findMatches,
+  framesPerCell,
+  gridInputs,
+  gridPuzzle,
+  resolveGrid,
+  solveGridPuzzle,
+  wallCells,
+  type GridDef,
+  type GridMove,
+  type GridMoveState,
+  type GridPuzzle,
+  type GridSolution,
+  type GridState,
+  type TurnsDef,
+} from "./grid.ts";
+export { GRID_REFERENCE } from "./grid.ts";
+export { DRAG_THRESHOLD, fillText, interactive, pointerTarget, uiBox, worldBox, type Card, type Clickable, type InteractionState, type Pile, type UIElement } from "./ui.ts";

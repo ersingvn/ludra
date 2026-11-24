@@ -1,5 +1,7 @@
 import { racePlayer, solveRace } from "./race.ts";
 import { FPS } from "./time.ts";
+import { gridInputs, gridPuzzle, solveGridPuzzle, type GridPuzzle } from "./grid.ts";
+import { InputScript } from "./input.ts";
 import type { Action } from "./types.ts";
 import type { Entity, World, WorldSave } from "./world.ts";
 
@@ -66,8 +68,15 @@ export interface SolveResult {
   /** Frames simulated, and distinct situations found. */
   explored: number;
   cells: number;
-  /** How the search went back in time: "save" (World.save) or "replay" (from frame 0). */
-  method: "save" | "replay";
+  /** How the search went back in time: "save" (World.save) or "replay" (from frame 0); "grid": an exact breadth-first search over a grid puzzle's cells. */
+  method: "save" | "replay" | "grid";
+  /**
+   * Grid puzzles (gridMove): what the exact search proved. `moves` is the shortest solution's length;
+   * `states` every arrangement reached; `deadEnds` how many of those can't be solved any more, and
+   * `firstDeadEnd` the shortest way into one (known when every state was reached). `why` says why
+   * the grid search wasn't used, when the scene has a grid but the frame search ran instead.
+   */
+  grid?: { moves?: number; states?: number; deadEnds?: number; firstDeadEnd?: string; why?: string };
   /** Which search found the win: exploring from cells, or the beam that pushes on along long levels. */
   strategy?: "explore" | "beam";
   /** The closest the player came to a goal standing on something (or at all, if it never stood), when there is one. */
@@ -111,6 +120,21 @@ const SLACK = 6;
 const LANDING = 90;
 
 export function solve(make: () => World, options: SolveOptions = {}): SolveResult {
+  // A grid puzzle is searched exactly, over cells, not frames.
+  const world = make();
+  if (!world.gridDef) return solveFrames(make, options);
+  const found = gridPuzzle(world.entities, world.gridDef, world.turns);
+  let why = options.goal ? "a --goal other than winning" : found.why;
+  if (found.puzzle && !options.goal) {
+    const answer = solveOnGrid(make, found.puzzle, options);
+    if (answer.result) return answer.result;
+    why = answer.why;
+  }
+  if (!findPlayer(world)) throw new Error(`solve: the exact grid search can't take this scene (${why}), and the frame search needs a platformer, topdown or character player.`);
+  return { ...solveFrames(make, options), grid: { why } };
+}
+
+function solveFrames(make: () => World, options: SolveOptions): SolveResult {
   const budget = options.budget ?? DEFAULT_BUDGET;
   const hold = options.hold ?? 6;
   const maxFrames = Math.round((options.maxSeconds ?? 120) * FPS);
@@ -581,6 +605,31 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
 }
 
 const NOTHING: ReadonlySet<Action> = new Set();
+
+/**
+ * The exact grid search, then the proof: its inputs played in the real world must win. Scripts can
+ * change the rules, so a scene whose scripts run every frame or on clicks only trusts a win it saw.
+ */
+function solveOnGrid(make: () => World, puzzle: GridPuzzle, options: SolveOptions): { result?: SolveResult; why?: string } {
+  const found = solveGridPuzzle(puzzle, { budget: options.budget, deadline: options.deadline });
+  const grid: NonNullable<SolveResult["grid"]> = {
+    ...(found.moves ? { moves: found.moves.length } : {}),
+    states: found.states,
+    ...(found.deadEnds !== undefined ? { deadEnds: found.deadEnds } : {}),
+    ...(found.firstDeadEnd && found.firstDeadEnd.length > 0 ? { firstDeadEnd: found.firstDeadEnd.join(", ") } : {}),
+  };
+  const world = make();
+  const scripted = world.entities.some((e) => e.script && (e.script.module.update || e.script.module.touch || e.script.module.click));
+  if (!found.solved) {
+    if (scripted) return { why: "the exact search found no solution, but scripts may change the rules" };
+    return { result: { solved: false, exhausted: found.exhausted, explored: found.states, cells: found.states, method: "grid", grid } };
+  }
+  const inputs = gridInputs(found.moves!, puzzle);
+  const script = InputScript.parse(inputs);
+  for (let f = 0; f < script.totalFrames + 120 && !world.over; f++) world.step(script.at(f));
+  if (!world.won) return { why: "the exact search's solution didn't win when played (scripts change the rules?)" };
+  return { result: { solved: true, inputs, frame: world.frame, exhausted: found.exhausted, explored: found.states, cells: found.states, method: "grid", grid, windows: [] } };
+}
 
 export function findPlayer(world: World): Entity | undefined {
   return world.entities.find((e) => e.platformer || e.character || (e.topdown && e.body?.type !== "static") || (e.vehicle && !e.driver && e.body));

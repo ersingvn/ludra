@@ -154,3 +154,130 @@ describe("world.pointer", () => {
     assert.deepEqual(replayed.world.snapshot(), world.snapshot());
   });
 });
+
+describe("clickable, selection and ui", () => {
+  const unit = (id: string, x: number, y: number): EntityDef => ({ id, components: { transform: { x, y }, sprite: { width: 20, height: 20 }, clickable: { select: true } } });
+  const RTS: SceneDef = {
+    entities: [
+      unit("a", 100, 100),
+      unit("b", 140, 100),
+      unit("c", 400, 400),
+      { id: "end", components: { ui: { type: "button", anchor: "bottom-right", x: -10, y: -10, width: 100, height: 40, text: "End {selected}", emit: "endTurn" } } },
+      { id: "hp", components: { transform: { x: 0, y: 0 }, ui: { type: "bar", value: "state.hp", max: 10 } } },
+    ],
+  };
+  const run = (inputs: string, scene = RTS) => {
+    const world = new World(scene);
+    const script = InputScript.parse(inputs);
+    simulate(world, script, script.totalFrames + 1);
+    return world;
+  };
+  const count = (world: World, type: string) => world.events.filter((e) => (e.type === "custom" ? e.name : e.type) === type).length;
+
+  it("a click selects one, a box selects all inside, a click on the ground commands them", () => {
+    assert.deepEqual(run("click:100,100").interaction.selected, ["a"]);
+    const boxed = run("drag:80,80>160,120:0.2s");
+    assert.deepEqual(boxed.interaction.selected, ["a", "b"]);
+    assert.deepEqual(boxed.snapshot().selected, ["a", "b"]);
+    const commanded = run("drag:80,80>160,120:0.2s, click:600,300");
+    assert.equal(count(commanded, "command"), 1);
+    assert.deepEqual(commanded.interaction.selected, ["a", "b"], "a command keeps the selection");
+  });
+
+  it("buttons are hit on the screen, fire click and their emit, and fill their text", () => {
+    const world = run("click:screen:900,510");
+    assert.equal(count(world, "click"), 1);
+    assert.equal(count(world, "endTurn"), 1);
+    assert.equal(world.uiText(world.get("end")!), "End 0");
+    world.get("hp")!.state.hp = 4;
+    assert.equal(world.uiValue(world.get("hp")!), 4);
+  });
+
+  it("hover fires once as the pointer comes over", () => {
+    assert.equal(count(run("move:100,100, wait:3f, move:101,100, move:300,300, move:100,100"), "hover"), 2);
+  });
+
+  it("shuffles with the seed, the same every run, and piles come back through save and restore", () => {
+    const deck = (seed: number): SceneDef => ({
+      world: { seed },
+      entities: [
+        { id: "d", components: { transform: { x: 0, y: 0 }, pile: { name: "draw", shuffle: true } } },
+        ...Array.from({ length: 8 }, (_, i): EntityDef => ({ id: `k${i}`, components: { transform: { x: 0, y: 0 }, card: { face: String(i), pile: "draw" } } })),
+      ],
+    });
+    const order = (seed: number) => new World(deck(seed)).interaction.piles.draw!.join();
+    assert.equal(order(3), order(3));
+    assert.notEqual(order(3), order(4));
+    const world = new World(deck(3));
+    const saved = world.save();
+    const before = JSON.stringify(world.snapshot());
+    world.interaction.piles.draw!.pop();
+    world.restore(saved);
+    assert.equal(JSON.stringify(world.snapshot()), before);
+  });
+
+  it("scripts deal, turn cards over and change ui; draw hooks can't", () => {
+    const scene: SceneDef = {
+      entities: [
+        { id: "rules", components: { transform: { x: 0, y: 0 }, script: { src: "rules.ts" } } },
+        { id: "label", components: { ui: { type: "text", text: "hi" } } },
+        ...Array.from({ length: 4 }, (_, i): EntityDef => ({ id: `k${i}`, components: { transform: { x: 0, y: 0 }, card: { face: String(i), pile: "draw", up: false } } })),
+      ],
+    };
+    const world = new World(scene, {
+      scripts: new Map([
+        [
+          "rules.ts",
+          {
+            start: ({ world }) => {
+              const hand = world.deck("draw").draw("hand", 2);
+              hand[0]!.card!.up = true;
+              world.get("label")!.ui!.text = `drew ${hand.map((c) => c.id).join(" ")}`;
+            },
+          },
+        ],
+      ]),
+    });
+    world.step(new Set());
+    assert.deepEqual(world.interaction.piles.hand, ["k3", "k2"]);
+    assert.equal(world.get("k3")!.card!.up, true);
+    assert.equal(world.uiText(world.get("label")!), "drew k3 k2");
+    assert.equal(world.events.filter((e) => e.type === "deal").length, 2);
+  });
+});
+
+describe("look input (for part C's mouse look)", () => {
+  it("turns by dx,dy degrees over the segment, exactly, with actions and a pointer alongside", async () => {
+    const { lookOf } = await import("../src/index.ts");
+    const script = InputScript.parse("look:90,-30:3f, up+look:1.5,0, press:10,20:1f&look:2,3:1f");
+    const looks = Array.from({ length: script.totalFrames }, (_, f) => lookOf(script.at(f)));
+    assert.equal(script.totalFrames, 5);
+    assert.equal(looks.slice(0, 3).reduce((s, l) => s + l!.dx, 0), 90);
+    assert.deepEqual(looks[3], { dx: 1.5, dy: 0 });
+    assert.ok(script.at(3).has("up"));
+    assert.deepEqual(looks[4], { dx: 2, dy: 3 });
+    assert.deepEqual(script.at(4).pointer, { x: 10, y: 20, down: true });
+    assert.throws(() => InputScript.parse("look"), /how far to turn/);
+    assert.throws(() => InputScript.parse("press:1,2:2f&look:1,1:1f"), /different times/);
+  });
+
+  it("is kept by recordings and hot reload", async () => {
+    const { lookOf, withInput } = await import("../src/index.ts");
+    const takes = new Map<number, Take>();
+    const r = new Recorder({ session: "s", game: "g", entry: "main", version: () => "v", now: () => "t", save: (_, i, take) => takes.set(i, structuredClone(take)) });
+    const world = new World(SCENE);
+    r.begin(world, undefined);
+    const played = [withInput([], { look: { dx: 0.1, dy: 0.2 } }), withInput(["up"], { look: { dx: 0.1, dy: 0.2 } }), withInput([], { pointer: { x: 5, y: 5, down: true }, look: { dx: -1 / 3, dy: 0 } }), new Set<never>()];
+    for (const input of played) {
+      world.step(input);
+      r.step(world, input);
+    }
+    r.flush();
+    const script = InputScript.parse(takes.get(0)!.inputs);
+    assert.deepEqual(Array.from({ length: played.length }, (_, f) => lookOf(script.at(f))), played.map((p) => lookOf(p)));
+    assert.deepEqual(script.at(2).pointer, { x: 5, y: 5, down: true });
+    const keys = played.map((p) => inputKey(p));
+    assert.deepEqual(JSON.parse(keys[2]!.slice(1)).look, { dx: -1 / 3, dy: 0 }, "hot reload keys keep the look");
+    assert.equal(replayScene(SCENE, keys).result, "kept");
+  });
+});

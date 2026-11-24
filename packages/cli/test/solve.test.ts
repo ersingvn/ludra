@@ -36,6 +36,24 @@ describe("ludra solve", () => {
     assert.match(out, /Closest approach .* --screenshot end/s);
   });
 
+  test("solves a sokoban exactly: the shortest solution, every arrangement, its dead ends", () => {
+    const { code, out } = solve("sokoban");
+    assert.equal(code, 0, out);
+    assert.match(out, /shortest solution: 8 moves \(exact/);
+    assert.match(out, /arrangements reachable: 6,051/);
+    assert.match(out, /dead ends: [\d,]+ arrangements can't be solved/);
+    assert.match(out, /method grid/);
+    const json = JSON.parse(solve("sokoban", "--json").out);
+    assert.equal(json.method, "grid");
+    assert.equal(json.grid.moves, 8);
+  });
+
+  test("proves a sokoban with a cornered crate can't be solved", () => {
+    const { code, out } = solve("sokoban-stuck");
+    assert.equal(code, 1, out);
+    assert.match(out, /Every reachable arrangement \(\d+\) was tried: it can't be done/);
+  });
+
   test("goes back for the key before the door", () => {
     const { code, out } = solve("needs-key", "--json");
     assert.equal(code, 0, out);

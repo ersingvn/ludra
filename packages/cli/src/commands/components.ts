@@ -11,6 +11,8 @@ import {
   WAVES_REFERENCE,
   SOUND_PRESETS,
   SOUND_REFERENCE,
+  GRID_REFERENCE,
+  POINTER_REFERENCE,
   type FieldSpec,
 } from "@ludra/core";
 import { pad, paint } from "../format.ts";
@@ -32,8 +34,14 @@ export function components(name: string | undefined, options: { json?: boolean }
     else console.log(`${paint("bold", "waves")} (scene level)\n\n${WAVES_REFERENCE.replace(/^/gm, "  ")}`);
     return 0;
   }
+  // Topics that aren't one component: the pointer in input scripts, and the scene's grid and turns.
+  const topic = name === "pointer" ? POINTER_REFERENCE : name === "grid" || name === "turns" ? GRID_REFERENCE : undefined;
+  if (topic) {
+    if (options.json) console.log(JSON.stringify({ [name!]: topic }, null, 2));
+    else console.log(`${paint("bold", name === "pointer" ? "pointer" : "grid and turns")} (scene level and input scripts)\n\n${topic.replace(/^/gm, "  ")}`);
+    return 0;
+  }
   if (name !== undefined && name !== "effects" && !isComponentName(name)) {
-    throw new CliError(`Unknown component "${name}". Components: ${COMPONENT_NAMES.join(", ")}, plus "effects" for scene effects, "sounds" for sounds and music, "waves" for enemy waves.`);
   }
   const names = name === undefined ? COMPONENT_NAMES : isComponentName(name) ? [name] : [];
   const showEffects = name === undefined || name === "effects";

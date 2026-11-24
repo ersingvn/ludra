@@ -10,7 +10,7 @@ type Operator = (typeof OPERATORS)[number];
 const ENTITY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "exists", "rotation", "rotationX", "rotationY"] as const;
 type EntityField = (typeof ENTITY_FIELDS)[number];
 
-const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives", "wave"] as const;
+const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives", "wave", "moves", "turn"] as const;
 type WorldField = (typeof WORLD_FIELDS)[number];
 
 type Subject =
@@ -27,7 +27,10 @@ type Subject =
   | { kind: "state"; id: string; key: string }
   /** v1.0 motion: a racer on the scene's track, or the rhythm chart's tally. */
   | { kind: "race"; id: string; field: (typeof RACE_FIELDS)[number] }
-  | { kind: "notes"; field: (typeof NOTES_FIELDS)[number] };
+  | { kind: "notes"; field: (typeof NOTES_FIELDS)[number] }
+  /** Cards in a pile, or what is selected (a count). */
+  | { kind: "pile"; name: string }
+  | { kind: "selected" };
 
 const RACE_FIELDS = ["lap", "place", "best", "finished"] as const;
 const NOTES_FIELDS = ["perfect", "good", "miss", "combo", "maxCombo", "hit", "total"] as const;
@@ -78,12 +81,16 @@ export function parseAssertion(source: string): Assertion {
     subject = { kind: "notes", field: field as (typeof NOTES_FIELDS)[number] };
   } else if (stateMatch) {
     subject = { kind: "state", id: stateMatch[1]!, key: stateMatch[2]! };
+  } else if (/^pile\.[\w-]+$/.test(lhs)) {
+    subject = { kind: "pile", name: lhs.slice("pile.".length) };
+  } else if (lhs === "selected") {
+    subject = { kind: "selected" };
   } else {
     const dot = lhs.lastIndexOf(".");
     const field = lhs.slice(dot + 1);
     if (dot <= 0 || !(ENTITY_FIELDS as readonly string[]).includes(field)) {
       throw new AssertionSyntaxError(
-        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, health.<entityId>, alive.<team>, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
+        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, health.<entityId>, alive.<team>, pile.<name>, selected, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
       );
     }
     subject = { kind: "entity", id: lhs.slice(0, dot), field: field as EntityField };
@@ -131,7 +138,9 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
         return { source, pass: false, actual, time, message: 'wave is not set: the scene has no "waves". Run `ludra components waves`.' };
       }
       if (actual === undefined) {
-        return { source, pass: false, actual, time, message: `${label} is not set: the scene has unlimited retries. Add "lives" to "world" to count them.` };
+        const why =
+          subject.field === "moves" ? 'the scene has no grid (add "grid" and gridMove things).' : subject.field === "turn" ? 'the scene has no "turns".' : 'the scene has unlimited retries. Add "lives" to "world" to count them.';
+        return { source, pass: false, actual, time, message: `${label} is not set: ${why}` };
       }
       break;
     case "events": {
@@ -141,6 +150,14 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
       label = `events.${subject.name}`;
       break;
     }
+    case "pile":
+      actual = snapshot.piles?.[subject.name]?.length ?? 0;
+      label = `pile.${subject.name}`;
+      break;
+    case "selected":
+      actual = snapshot.selected?.length ?? 0;
+      label = "selected";
+      break;
     case "items":
       // An item the player never had counts as 0.
       actual = snapshot.items?.[subject.name] ?? 0;
@@ -289,6 +306,8 @@ export interface TestResult {
   talked?: string[];
   /** Waves (numbers from 1) the run cleared, so review knows which waves a test plays through. */
   waves?: number[];
+  /** Entities the pointer clicked (`clickable`, ui buttons), so review knows which buttons a test presses. */
+  clicked?: string[];
 }
 
 export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions = {}): TestResult {
@@ -330,5 +349,6 @@ export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions =
   const events = [...new Set(world.events.map((e) => (e.type === "custom" ? e.name : e.type)))];
   const talked = [...new Set(world.events.flatMap((e) => (e.type === "talk" ? [e.entity] : [])))];
   const waves = [...new Set(world.events.flatMap((e) => (e.type === "waveclear" ? [e.wave] : [])))];
-  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}), ...(waves.length > 0 ? { waves } : {}) };
+  const clicked = [...new Set(world.events.flatMap((e) => (e.type === "click" ? [e.entity] : [])))];
+  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}), ...(waves.length > 0 ? { waves } : {}), ...(clicked.length > 0 ? { clicked } : {}) };
 }

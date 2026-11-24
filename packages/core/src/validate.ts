@@ -1,3 +1,4 @@
+import { validateGridSettings } from "./grid.ts";
 import { ANIMATION_STATES, COMPONENT_NAMES, COMPONENTS, isComponentName, isFrameList, PARTICLE_FIELDS, type ComponentName, type FieldSpec } from "./components.ts";
 import { AUDIO_EXTENSIONS, EFFECT_FIELDS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, MODEL_EXTENSIONS, SOUND_PRESETS } from "./effects.ts";
 import { isKnownSound, validateMusic, validateSounds } from "./sound.ts";
@@ -95,6 +96,7 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
   if (raw.effects !== undefined) validateEffects(raw.effects, isObject(raw.sounds) ? raw.sounds : undefined, error, warn);
   if (raw.fonts !== undefined) validateFonts(raw.fonts, error);
   if (raw.postfx !== undefined) validatePostFx(raw.postfx, error);
+  validateGridSettings(raw, error, warn);
 
   if (!Array.isArray(raw.entities)) {
     error("E_NO_ENTITIES", "entities", 'A scene needs an "entities" array.', 'Add "entities": [].');
@@ -398,6 +400,12 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
     if (("vehicle" in components && !("driver" in components)) || "flight" in components) hasPlayer = true;
+    // The pointer plays these: clicking, dragging, buttons.
+    if ("clickable" in components || "ui" in components) hasPlayer = true;
+    if (isObject(components.gridMove) && components.gridMove.player === true) hasPlayer = true;
+    if (isObject(components.gridMove) && "body" in components) {
+      warn("W_GRIDMOVE_BODY", `${path}.components.body`, `Entity ${label} moves on the grid (gridMove) and has a body: physics would move it too.`, "Remove the body and give it a sprite: gridMove does the moving, and its walls are other things' bodies.");
+    }
     // Only bodies that gravity actually pulls down need something to stand on.
     const falls = body && bodyType === "dynamic" && !("topdown" in components) && !(!is3D && "vehicle" in components) && body.gravityScale !== 0;
     if (falls && worldGravity !== 0) hasDynamic = true;

@@ -68,7 +68,8 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
       lines.push("", paint("bold", "Race"));
       lines.push(`  laps ${r.laps.map((t) => `${fixed(t, 2)}s`).join(", ")}  best ${r.best === undefined ? "-" : `${fixed(r.best, 2)}s`}${r.place ? `  place ${r.place}` : ""}`);
       lines.push(paint("dim", "  The best lap a good player can drive: opponents slower than this make an easy race, faster an unwinnable one."));
-    } else {
+    } else if (result.method === "grid") lines.push("", paint("bold", "Grid puzzle"), ...gridLines(result));
+    else {
       lines.push("", paint("bold", "Timing"));
       lines.push(...formatWindows(result.windows ?? []));
     }
@@ -79,7 +80,9 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
   } else {
     lines.push(`${paint("red", "✗ UNSOLVED")}: no way to reach ${target} found.`);
     if (result.race?.finished) lines.push(`  The player finished the race (${result.race.place ? `place ${result.race.place}, ` : ""}laps ${result.race.laps.map((t) => fixed(t, 2)).join(", ")}) but didn't win: the opponents are faster than the best line the search found.`);
-    if (result.exhausted) {
+    if (result.method === "grid" && result.exhausted) {
+      lines.push(`  Every reachable arrangement (${result.grid?.states ?? 0}) was tried: it can't be done.`);
+    } else if (result.exhausted) {
       lines.push(`  Every reachable place was tried${options["allow-deaths"] ? "" : " without dying"}: as far as the search can tell, it can't be done.`);
       if (!options["allow-deaths"]) lines.push(paint("dim", "  If the route is meant to cost a life, try --allow-deaths."));
     } else {
@@ -93,9 +96,23 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
       lines.push(`  ludra play ${where} --inputs "${c.inputs}" --screenshot end`);
     }
   }
-  lines.push("", paint("dim", `explored ${result.explored.toLocaleString("en-US")} frames, ${result.cells.toLocaleString("en-US")} cells, method ${result.method}${result.strategy === "beam" ? ", found by the beam" : ""}, ${fixed(elapsed)}s`));
+  if (result.grid?.why) lines.push("", paint("dim", `Not searched as a grid puzzle: ${result.grid.why}.`));
+  if (result.method === "grid") lines.push("", paint("dim", `explored ${result.explored.toLocaleString("en-US")} arrangements, method grid, ${fixed(elapsed)}s`));
+  else lines.push("", paint("dim", `explored ${result.explored.toLocaleString("en-US")} frames, ${result.cells.toLocaleString("en-US")} cells, method ${result.method}${result.strategy === "beam" ? ", found by the beam" : ""}, ${fixed(elapsed)}s`));
   console.log(lines.join("\n"));
   return result.solved ? 0 : 1;
+}
+
+/** What the exact search proved about a grid puzzle: shortest, how many arrangements, dead ends. */
+function gridLines(result: SolveResult): string[] {
+  const g = result.grid ?? {};
+  const lines = [`  shortest solution: ${g.moves ?? 0} moves (exact: breadth-first over every arrangement of the player and the boxes)`];
+  lines.push(`  arrangements reachable: ${(g.states ?? 0).toLocaleString("en-US")}${result.exhausted ? "" : " (search stopped early: dead ends unknown)"}`);
+  if (g.deadEnds !== undefined) {
+    lines.push(g.deadEnds === 0 ? "  dead ends: none: the puzzle can always still be solved" : `  dead ends: ${g.deadEnds.toLocaleString("en-US")} arrangements can't be solved any more (R restarts, or undo)`);
+    if (g.firstDeadEnd) lines.push(`  the quickest way to get stuck: ${g.firstDeadEnd}`);
+  }
+  return lines;
 }
 
 function formatWindows(windows: readonly TimingWindow[]): string[] {

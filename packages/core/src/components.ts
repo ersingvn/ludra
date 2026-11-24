@@ -67,6 +67,12 @@ export const COMPONENT_NAMES = [
   "follow",
   "beat",
   "flight",
+  "clickable",
+  "ui",
+  "card",
+  "pile",
+  "gridMove",
+  "gridTarget",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -634,6 +640,100 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
     },
   },
   ...MOTION_COMPONENTS,
+  // Grid components (v1.0 part B), explained in grid.ts.
+  gridMove: {
+    description:
+      'Moves one cell at a time on the scene\'s grid ("grid": { "cell": 40 }; 40 px cells from the top-left if the scene has none). It snaps to the cell its transform is in, and its picture glides from cell to cell. player: the arrow keys (stick, touch) move it a cell per press, repeating while held. Walls are static solid bodies (tilemap tiles), and solid gridMove things. push + pushable is sokoban; slide is ice (it keeps going until something stops it). ai moves it on its own: every `every` seconds, or after each player move when the scene has "turns". Events: move, push, bump, undo, turn. Give it a sprite, not a body. world.grid has match and fall helpers for match-3 and falling blocks; `ludra solve` solves push and slide puzzles exactly.',
+    requires: ["transform"],
+    fields: {
+      player: { type: "boolean", default: false, description: "The arrow keys (stick, touch, input scripts) move it." },
+      push: { type: "boolean", default: false, description: "Walking into a pushable thing pushes it a cell, when the cell beyond is free." },
+      pushable: { type: "boolean", default: false, description: "Something with push can push it (a crate). gridTarget cells want these." },
+      slide: { type: "boolean", default: false, description: "Ice: once moving it keeps going until a wall or a solid thing stops it." },
+      solid: { type: "boolean", default: true, description: "Nothing else moves into its cell. False: things pass over it (a key, a coin)." },
+      speed: { type: "number", min: 0, default: 12, description: "Cells per second its picture glides; the move itself is at once. 0 = it jumps." },
+      repeat: { type: "number", min: 0, default: 0.2, description: "player: seconds a key is held before it repeats (then one cell each time it arrives). 0 = one cell per press." },
+      ai: { type: "enum", values: ["none", "chase", "flee", "wander"], default: "none", description: 'chase walks the shortest way to the player and "bump"s it when next to it; flee steps away; wander steps anywhere free (seeded).' },
+      every: { type: "number", min: 0.02, default: 0.5, description: "ai without turns: seconds between steps." },
+      kind: { type: "string", default: "", description: 'What it is for matching and falling ("red", "gem-3"): world.grid.matches() groups the same kind; world.grid.fall() drops things with a kind.' },
+    },
+  },
+  gridTarget: {
+    description: "A cell that wants something pushable on it (sokoban's goal squares). When every gridTarget holds a pushable gridMove, the level is won. Usually a sensor-free sprite under the crates.",
+    requires: ["transform"],
+    fields: {},
+  },
+  // Pointer components (v1.0 part B), explained in ui.ts.
+  clickable: {
+    description:
+      'The pointer (mouse, touch, pen) can work it. Pressing and letting go on it fires "click" (and its script\'s click hook); the pointer coming over it fires "hover". With drag it follows the pointer ("drag", then "drop" with what it was let go on); with select a click selects it and a box drawn on empty ground selects every one inside (world.selected, "select"); a click on the ground with something selected fires "command" (move there). Tests: "click:x,y", "drag:x1,y1>x2,y2:0.3s".',
+    requires: ["transform"],
+    fields: {
+      drag: { type: "boolean", default: false, description: "The pointer can drag it." },
+      return: { type: "boolean", default: false, description: "Dropped where nothing takes it (no pile or slot), it goes back to where the drag began." },
+      snap: { type: "number", min: 0, default: 0, description: "Dropped, it lands on the nearest multiple of this many px (a board's cell). 0 = where it was let go." },
+      select: { type: "boolean", default: false, description: "A click or a selection box selects it (strategy games): world.selected." },
+      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts can't change it yet; remove and spawn instead." },
+    },
+  },
+  ui: {
+    description:
+      'A screen-space element, laid out on the screen by an anchor (it stays put when the camera moves): "button" (clickable: fires "click", its script\'s click hook, emit and goto), "panel" (a background), "text", "bar" (a meter: value / max), "slot" (a place to drop dragged things). Text fills {score}, {lives}, {deaths}, {time}, {items.<name>}, {flags.<name>}, {state.<key>} (its own state), {selected}, {pile.<name>}. The engine draws it in a calm default look; a script with draw or drawUI on the same entity draws it instead. Tests: "click:screen:x,y".',
+    fields: {
+      type: { type: "enum", values: ["button", "panel", "text", "bar", "slot"], default: "button", description: "What it is." },
+      anchor: {
+        type: "enum",
+        values: ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"],
+        default: "top-left",
+        description: 'The corner, edge or middle of the screen it hangs from; that same point of the element sits there, moved by x, y. "bottom-right" with x -16, y -16 is 16 px in from that corner.',
+      },
+      x: { type: "number", default: 0, description: "Offset from the anchor, screen px (+ right)." },
+      y: { type: "number", default: 0, description: "Offset from the anchor, screen px (+ down)." },
+      width: { type: "number", min: 1, default: 160, description: "Width in screen px." },
+      height: { type: "number", min: 1, default: 48, description: "Height in screen px." },
+      text: { type: "string", default: "", description: 'What it says, with {placeholders}: "Score {score}", "Gold {items.gold}".' },
+      value: { type: "string", default: "", description: 'bar: what it measures: "score", "lives", "time", "items.<name>", "flags.<name>", "state.<key>" or "pile.<name>".' },
+      max: { type: "number", min: 0, default: 1, description: "bar: the value that fills it." },
+      color: { type: "string", default: "", description: "Text color (a bar's fill). Empty = the engine's." },
+      background: { type: "string", default: "", description: "Fill color behind it. Empty = the engine's." },
+      size: { type: "number", min: 1, default: 20, description: "Text size in px." },
+      emit: { type: "string", default: "", description: 'button: an event fired when clicked ("deal", "endTurn"): tests count it, effects and scripts react.' },
+      goto: { type: "string", default: "", description: 'button: a scene to go to when clicked ("scenes/level-1.scene.json"), like world.goto.' },
+      enabled: { type: "boolean", default: true, description: "button: false greys it out and it can't be clicked. Scripts set self.ui.enabled." },
+      visible: { type: "boolean", default: true, description: "False hides it (and the pointer goes through)." },
+      layer: { type: "number", default: 0, description: "Higher draws on top and takes the pointer first." },
+      image: { type: "string", default: "", description: "A picture drawn to fill it (an icon, a portrait)." },
+    },
+  },
+  card: {
+    description:
+      'A playing card in the world: a face and a back, face up or down. Cards live in piles (world.deck("draw"), the pile component): a pile lays its cards out and turns them; world.deck(name).shuffle() / .draw("hand", 5) / .put(card) move them, with the world\'s seeded random, so a game deals the same way every run. Add clickable { "drag": true } to let the player drag a card onto a pile that takes it ("deal"). Assertions: "pile.hand == 5".',
+    requires: ["transform"],
+    fields: {
+      face: { type: "string", description: 'What the face shows: text ("A♠", "7", "Fireball") or an image path.' },
+      back: { type: "string", default: "#2d4a8a", description: "The back: a CSS color or an image path." },
+      up: { type: "boolean", default: true, description: "Face up. A pile with up: \"up\" or \"down\" turns its cards." },
+      suit: { type: "string", default: "", description: 'For rules: "hearts", "♠"... (♥ ♦ hearts diamonds draw red).' },
+      rank: { type: "number", default: 0, description: "For rules: 1 to 13, a cost, a power." },
+      pile: { type: "string", default: "", description: "The pile it starts in, bottom first in scene order." },
+      width: { type: "number", min: 1, default: 70, description: "Size in px." },
+      height: { type: "number", min: 1, default: 100, description: "Size in px." },
+    },
+  },
+  pile: {
+    description:
+      "Where a pile of cards lies: the bottom card at this entity's transform, each next one dx, dy further (0, 0 is a stack; 24, 0 a hand fanned out). It can turn its cards face up or down, take cards dropped on it, and shuffle at the start (seeded).",
+    requires: ["transform"],
+    fields: {
+      name: { type: "string", description: 'Its name: cards with card.pile of this name start here; world.deck("<name>").' },
+      dx: { type: "number", default: 0, description: "Each card this many px right of the one below." },
+      dy: { type: "number", default: 0, description: "Each card this many px below the one below it." },
+      up: { type: "enum", values: ["keep", "up", "down"], default: "keep", description: "Turns its cards face up or down, or leaves them." },
+      drop: { type: "boolean", default: true, description: "A dragged card dropped on it goes into it." },
+      shuffle: { type: "boolean", default: false, description: "Shuffled when the scene starts (with the world's seed)." },
+      max: { type: "number", min: 0, default: 0, description: "Most cards it takes by drop; 0 = any number." },
+    },
+  },
 };
 
 export interface Transform {

@@ -1,0 +1,24 @@
+{
+  "tests": [
+    {
+      "name": "the shortest solution, 8 moves, wins",
+      "inputs": "left:1f, wait:6f, right:1f, wait:6f, down:1f, wait:6f, down:1f, wait:6f, left:1f, wait:6f, left:1f, wait:6f, up:1f, wait:6f, right:1f, wait:6f",
+      "assert": ["won == true", "moves == 8", "events.push == 2"]
+    },
+    {
+      "name": "a wall stops the player and a crate can't be pushed into a wall",
+      "inputs": "up:1f, wait:6f, up:1f, wait:6f, up:1f, wait:6f",
+      "assert": ["moves == 1", "won == false"]
+    },
+    {
+      "name": "undo (action) takes a push back",
+      "inputs": "left:1f, wait:6f, action:1f, wait:2f",
+      "assert": ["moves == 0", "events.undo == 1", "events.push == 1"]
+    },
+    {
+      "name": "holding a direction repeats",
+      "inputs": "down:0.5s",
+      "assert": ["moves == 2"]
+    }
+  ]
+}

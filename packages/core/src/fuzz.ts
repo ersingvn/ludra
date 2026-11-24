@@ -4,6 +4,8 @@ import { defaultChoices, extend, findPlayer, mulberry32, placeKey, solve } from 
 import { FPS } from "./time.ts";
 import type { Action } from "./types.ts";
 import type { Entity, World } from "./world.ts";
+import { DIRECTIONS, framesPerCell, gridPuzzle, isMover, solveGridPuzzle } from "./grid.ts";
+import { interactive, uiBox } from "./ui.ts";
 
 /**
  * `fuzz` plays a game many times with random inputs, the way a careless player would, and reports
@@ -70,6 +72,12 @@ export interface FuzzResult {
   work: number;
   /** Scenes with "waves": how many sessions reached each wave (from 1) and how many cleared it. */
   waves?: { wave: number; reached: number; cleared: number }[];
+  /**
+   * Pointer and grid games (no platformer or topdown player): how random clicks, drags and grid
+   * moves went. `deadEnds`: grid puzzle arrangements random play reached that can't be solved any
+   * more (normal in a push puzzle with undo and restart; a bug in one without), with one example.
+   */
+  pointer?: { clicks: number; drags: number; moves: number; deadEnds: number; deadEnd?: FuzzFinding };
 }
 
 export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
@@ -78,7 +86,10 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
   const random = mulberry32(options.seed ?? 1);
   const probe = make();
   const player = findPlayer(probe);
-  if (!player) throw new Error("fuzz needs a player: an entity with platformer, topdown or character.");
+  if (!player) {
+    if (probe.entities.some((e) => interactive(e) || e.gridMove?.player)) return fuzzByPointer(make, options);
+    throw new Error("fuzz needs a player: an entity with platformer, topdown or character, a gridMove player, or things the pointer clicks (clickable, ui buttons).");
+  }
   const playerId = player.id;
   const choices = options.choices ?? defaultChoices(player);
   const sets = choices.map((c) => new Set(c) as ReadonlySet<Action>);
@@ -176,6 +187,133 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
   result.deaths = [...deaths]
     .map(([cause, places]) => ({ cause, count: [...places.values()].reduce((sum, p) => sum + p.count, 0), places: [...places.values()].sort((a, b) => b.count - a.count).slice(0, 5) }))
     .sort((a, b) => b.count - a.count);
+  return result;
+}
+
+/**
+ * Random play for games played with the pointer or on a grid: click what can be clicked (and
+ * sometimes nothing), drag what can be dragged onto what takes it (or anywhere), press the grid's
+ * directions. Every step is an input-script segment, so a finding's inputs replay it exactly.
+ */
+function fuzzByPointer(make: () => World, options: FuzzOptions): FuzzResult {
+  const sessions = options.sessions ?? 200;
+  const maxFrames = Math.round((options.seconds ?? 60) * FPS);
+  const random = mulberry32(options.seed ?? 1);
+  const work = options.work ?? Infinity;
+  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], outOfTime: false, outOfWork: false, work: 0 };
+  const stats = { clicks: 0, drags: 0, moves: 0, deadEnds: 0 } as NonNullable<FuzzResult["pointer"]>;
+  const probe = make();
+  const puzzle = gridPuzzle(probe.entities, probe.gridDef, probe.turns).puzzle;
+  const start = puzzle ? solveGridPuzzle(puzzle, { budget: 200_000, deadline: options.deadline }) : undefined;
+  const solvable = start?.solved ?? false;
+  const seen = new Set<string>();
+  const judged = new Map<string, boolean>();
+  const crashes = new Set<string>();
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+  const r = (v: number) => Math.round(v);
+
+  /** The next random thing to do, as an input-script segment. */
+  const next = (world: World): string => {
+    const options: (() => string)[] = [];
+    const player = world.entities.find((e) => e.gridMove?.player && !e.removed);
+    if (player) {
+      const slides = world.entities.some((e) => e.gridMove?.slide);
+      const wait = framesPerCell(player.gridMove!) * (slides ? Math.max(world.gridDef?.columns ?? 1, world.gridDef?.rows ?? 1) : 1) + 1;
+      options.push(() => {
+        stats.moves++;
+        return `${pick(DIRECTIONS).action}:1f, wait:${wait}f`;
+      });
+    }
+    const targets = world.entities.filter(interactive);
+    const placeOf = (e: Entity) => {
+      if (e.ui) {
+        const b = uiBox(e.ui, world.view);
+        return `screen:${r(b.x + b.w / 2)},${r(b.y + b.h / 2)}`;
+      }
+      return `${r(e.transform.x)},${r(e.transform.y)}`;
+    };
+    if (targets.length > 0) {
+      options.push(() => {
+        stats.clicks++;
+        return `click:${placeOf(pick(targets))}, wait:3f`;
+      });
+      const draggable = targets.filter((e) => e.clickable?.drag && !e.ui);
+      if (draggable.length > 0) {
+        options.push(() => {
+          stats.drags++;
+          const e = pick(draggable);
+          const onto = world.entities.filter((t) => t !== e && !t.ui && (t.pile || interactive(t)));
+          const view = world.screenView();
+          const to = onto.length > 0 && random() < 0.8 ? pick(onto) : undefined;
+          const x = to ? to.transform.x : view.x + random() * (world.view.width / view.zoom);
+          const y = to ? to.transform.y : view.y + random() * (world.view.height / view.zoom);
+          return `drag:${r(e.transform.x)},${r(e.transform.y)}>${r(x)},${r(y)}:0.2s, wait:2f`;
+        });
+      }
+    }
+    // Sometimes a click on nothing in particular: the ground, a gap between buttons (in games the pointer plays).
+    if (targets.length > 0 || !player) options.push(() => {
+      stats.clicks++;
+      const view = world.screenView();
+      return `click:${r(view.x + random() * (world.view.width / view.zoom))},${r(view.y + random() * (world.view.height / view.zoom))}, wait:3f`;
+    });
+    return pick(options)();
+  };
+
+  const keyOf = (world: World) =>
+    JSON.stringify([world.entities.filter(isMover).map((e) => [e.id, e.gridMove.col, e.gridMove.row]), world.interaction.piles, world.interaction.selected, world.score]);
+  const where = (world: World): { x: number; y: number } => {
+    const p = world.entities.find((e) => e.gridMove?.player);
+    return p ? { x: p.transform.x, y: p.transform.y } : { x: world.pointer.x, y: world.pointer.y };
+  };
+
+  for (let s = 0; s < sessions; s++) {
+    if (options.deadline?.()) {
+      result.outOfTime = true;
+      break;
+    }
+    if (result.work >= work) {
+      result.outOfWork = true;
+      break;
+    }
+    result.sessions++;
+    const world = make();
+    const played: string[] = [];
+    try {
+      while (world.frame < maxFrames && !world.over && result.work < work && !options.deadline?.()) {
+        const segment = next(world);
+        played.push(segment);
+        const script = InputScript.parse(segment);
+        for (let f = 0; f < script.totalFrames && !world.over; f++) {
+          world.step(script.at(f));
+          result.frames++;
+          result.work++;
+        }
+        if (world.won) result.wins++;
+        const key = keyOf(world);
+        seen.add(key);
+        if (!puzzle || !solvable || judged.has(key)) continue;
+        const now = gridPuzzle(world.entities, world.gridDef, world.turns).puzzle;
+        const dead = now ? !solveGridPuzzle(now, { budget: 50_000 }).solved : false;
+        judged.set(key, dead);
+        if (dead) {
+          stats.deadEnds++;
+          stats.deadEnd ??= { inputs: played.join(", "), frame: world.frame, ...where(world) };
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof ScriptError)) throw err;
+      const cause = err.cause instanceof Error ? err.cause.message : err.message.replace(/frame \d+/, "");
+      const crashKey = `${err.src}|${err.hook}|${cause}`;
+      if (!crashes.has(crashKey)) {
+        crashes.add(crashKey);
+        result.crashes.push({ inputs: played.join(", "), frame: world.frame, ...where(world), message: err.message });
+      }
+    }
+  }
+  result.cells = seen.size;
+  if (start && (start.solved || start.exhausted)) result.winnable = start.solved;
+  result.pointer = stats;
   return result;
 }
 
