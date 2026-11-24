@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, test } from "node:test";
+import { evaluateAssertion, InputScript, parseAssertion, simulate, validateScene, World, type SceneDef } from "../src/index.ts";
+import { solveRace } from "../src/race.ts";
+import { gateIndices, pathShape, pointAlong } from "../src/track.ts";
+
+const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+
+function scene(raw: unknown): SceneDef {
+  const { scene, diagnostics } = validateScene(raw);
+  assert.ok(scene, JSON.stringify(diagnostics.filter((d) => d.severity === "error"), null, 2));
+  return scene;
+}
+
+function run(s: SceneDef, inputs = "", seconds = 1): World {
+  const w = new World(s);
+  simulate(w, InputScript.parse(inputs), Math.round(seconds * 60));
+  return w;
+}
+
+const events = (w: World, type: string) => w.events.filter((e) => e.type === type);
+
+/** An open floor with one car, for driving feel. */
+function lot(vehicle: Record<string, unknown> = {}, extra: Record<string, unknown>[] = []): SceneDef {
+  return scene({
+    world: { width: 4000, height: 4000, gravity: 0 },
+    entities: [{ id: "car", components: { transform: { x: 2000, y: 2000 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle } }, ...extra],
+  });
+}
+
+describe("vehicle (2D)", () => {
+  test("gas speeds it up to its top speed, facing right at rotation 0", () => {
+    const w = run(lot(), "up:4s", 4);
+    const car = w.get("car")!;
+    assert.ok(Math.abs(car.vehicle!.speed - 420) < 1e-9, `speed ${car.vehicle!.speed}`);
+    assert.ok(car.transform.x > 2900, `x ${car.transform.x}`);
+    assert.ok(Math.abs(car.transform.y - 2000) < 1e-9);
+  });
+
+  test("it doesn't fall in a world with gravity, and stands still without gas", () => {
+    const w = new World(scene({ world: { gravity: 1800 }, entities: [{ id: "car", components: { transform: { x: 400, y: 200 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle: {} } }] }));
+    simulate(w, InputScript.parse(""), 60);
+    assert.equal(w.get("car")!.transform.y, 200);
+  });
+
+  test("steering turns it, more the faster it goes, and not at all standing still", () => {
+    const still = run(lot(), "right:1s", 1).get("car")!;
+    assert.equal(still.transform.rotation, 0);
+    const moving = run(lot(), "up:1s, up+right:0.5s", 1.5).get("car")!;
+    assert.ok(moving.transform.rotation > 40 && moving.transform.rotation < 90, `rotation ${moving.transform.rotation}`);
+  });
+
+  test("brake stops it, then it backs up no faster than reverse", () => {
+    const w = run(lot(), "up:1s, down:3s", 4);
+    const v = w.get("car")!.vehicle!;
+    assert.equal(v.speed, -160);
+  });
+
+  test("drifting keeps more of the slide than gripping", () => {
+    const slide = (inputs: string) => {
+      const w = run(lot(), inputs, 1.8);
+      const car = w.get("car")!;
+      const h = (car.transform.rotation * Math.PI) / 180;
+      return Math.abs(-car.body!.vx * Math.sin(h) + car.body!.vy * Math.cos(h));
+    };
+    assert.ok(slide("up:1.5s, up+action+right:0.3s") > slide("up:1.5s, up+right:0.3s") * 2);
+  });
+
+  test("boost: jump goes past top speed for boostTime, with a boost event; boosts run out", () => {
+    const w = run(lot({ boosts: 1 }), "up:3s, up+jump:0.1s, up:0.4s", 3.5);
+    assert.equal(events(w, "boost").length, 1);
+    assert.ok(w.get("car")!.vehicle!.speed > 420);
+    const twice = run(lot({ boosts: 1 }), "up:3s, up+jump:0.1s, up:1.5s, up+jump:0.1s, up:0.2s", 5);
+    assert.equal(events(twice, "boost").length, 1);
+  });
+
+  test("a long drift ends in a mini-turbo; wiggling the steering doesn't charge one", () => {
+    const long = run(lot(), "up:1.5s, up+action+right:1s, up:0.2s", 2.7);
+    assert.deepEqual(events(long, "boost").map((e) => (e as { kind: string }).kind), ["drift"]);
+    const wiggle = run(lot(), "up:1.5s, up+action+right:0.3s, up+action+left:0.3s, up+action+right:0.3s, up:0.2s", 2.6);
+    assert.equal(events(wiggle, "boost").length, 0);
+  });
+
+  test("autoGas drives with no keys", () => {
+    assert.ok(run(lot({ autoGas: true }), "", 1).get("car")!.vehicle!.speed > 300);
+  });
+
+  test("walls stop it (arcade bodies collide)", () => {
+    const w = run(lot({}, [{ id: "wall", components: { transform: { x: 2300, y: 2000 }, body: { type: "static", width: 40, height: 400 } } }]), "up:3s", 3);
+    const car = w.get("car")!;
+    assert.ok(car.transform.x <= 2300 - 20 - 14 + 1e-6, `x ${car.transform.x}`);
+  });
+});
+
+describe("track and race", () => {
+  const racing = () => scene(fixture("racing.scene.json"));
+
+  test("paths: length, points along it and gates", () => {
+    const shape = pathShape([[0, 0], [100, 0], [100, 100]], false, false);
+    assert.equal(shape.length, 200);
+    assert.deepEqual(pointAlong(shape, 150, false), { x: 100, y: 50, z: 0, dx: 0, dy: 1 });
+    assert.deepEqual(gateIndices({ points: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]], loop: true, every: 2 }), [0, 2, 4]);
+    assert.deepEqual(gateIndices({ points: [[0, 0], [1, 0], [2, 0], [3, 0]], loop: false, every: 2 }), [0, 2, 3]);
+  });
+
+  test("two drivers race the fixture: gates in order, laps with times, places, a finish", () => {
+    const w = run(racing(), "", 40);
+    const finishes = events(w, "finish") as { entity: string; place: number; raceTime: number }[];
+    assert.deepEqual(finishes.map((f) => [f.entity, f.place]).sort(), [["rival", 2], ["rookie", 1]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+    const laps = events(w, "lap") as { entity: string; lap: number; lapTime: number }[];
+    assert.equal(laps.filter((l) => l.entity === "rival").length, 2);
+    for (const lap of laps) assert.ok(lap.lapTime > 5 && lap.lapTime < 15, `lap ${lap.lapTime}`);
+    // Gates come in order, 1..8, then the line.
+    const rivalGates = (events(w, "gate") as { entity: string; gate: number }[]).filter((g) => g.entity === "rival").map((g) => g.gate);
+    assert.deepEqual(rivalGates.slice(0, 8), [1, 2, 3, 4, 5, 6, 7, 8]);
+    const snap = w.snapshot();
+    assert.equal(snap.race!.player!.place, 3);
+    assert.equal(snap.race!.rival!.finished, true);
+    assert.equal(w.won, false);
+  });
+
+  test("assertions read the race", () => {
+    const w = run(racing(), "", 40);
+    const check = (source: string) => evaluateAssertion(parseAssertion(source), w.snapshot(), w.events);
+    assert.equal(check("race.rookie.place == 1").pass, true);
+    assert.equal(check("race.rival.lap == 2").pass, true);
+    assert.equal(check("race.player.lap == 0").pass, true);
+    assert.equal(check("race.rival.best < 12").pass, true);
+    assert.equal(check("race.nobody.place == 1").pass, false);
+  });
+
+  test("solve finds a lap: the player wins, and the inputs replay to the same finish", () => {
+    const s = racing();
+    const result = solveRace(() => new World(s), { budget: 600_000 });
+    assert.ok(result.solved, JSON.stringify({ ...result, inputs: undefined }));
+    assert.equal(result.laps.length, 2);
+    assert.ok(result.best! < 9, `best lap ${result.best}`);
+    const w = run(s, result.inputs!, result.frame! / 60 + 0.1);
+    assert.equal(w.won, true);
+    assert.equal(w.snapshot().race!.player!.place, 1);
+    assert.deepEqual(w.snapshot().race!.player!.best, result.best);
+  });
+
+  test("winPlace: a sprint finished second with winPlace 1 is game over; first wins", () => {
+    const sprint = (playerSpeed: number) =>
+      scene({
+        world: { width: 3000, height: 600, gravity: 0 },
+        entities: [
+          { id: "strip", components: { transform: { x: 0, y: 0 }, track: { points: [[100, 300], [2500, 300]], loop: false, laps: 1, winPlace: 1 } } },
+          { id: "me", components: { transform: { x: 80, y: 260 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle: { maxSpeed: playerSpeed } } },
+          { id: "ai", components: { transform: { x: 80, y: 340 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle: { maxSpeed: 300 }, driver: { skill: 1, rubberBand: 0 } } },
+        ],
+      });
+    const slow = run(sprint(200), "up:20s", 20);
+    assert.equal(slow.lost, true);
+    assert.equal(slow.won, false);
+    const fast = run(sprint(420), "up:20s", 20);
+    assert.equal(fast.won, true);
+    assert.equal((events(fast, "win")[0] as { goal: string }).goal, "strip");
+  });
+
+  test("countdown: nobody moves until it's over, and lap times start then", () => {
+    const raw = fixture("racing.scene.json") as { entities: { components: Record<string, Record<string, unknown>> }[] };
+    raw.entities[0]!.components.track!.countdown = 2;
+    const w = run(scene(raw), "up:3s", 1.9);
+    assert.equal(w.get("player")!.transform.x, 720);
+    assert.equal(w.get("rival")!.transform.x, 720);
+    const later = run(scene(raw), "", 40);
+    const lap = (events(later, "lap") as { entity: string; lapTime: number; frame: number }[])[0]!;
+    assert.ok(Math.abs(lap.lapTime - (lap.frame - 120) / 60) < 1e-3);
+  });
+
+  test("off the road, top speed drops to offroad × maxSpeed", () => {
+    const s = scene({
+      world: { width: 4000, height: 4000, gravity: 0 },
+      entities: [
+        { id: "road", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 1000], [4000, 1000]], loop: false, laps: 1, width: 100 } } },
+        { id: "car", components: { transform: { x: 100, y: 2000 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle: {} } },
+      ],
+    });
+    assert.equal(run(s, "up:4s", 4).get("car")!.vehicle!.speed, 210);
+  });
+
+  test("saved bit for bit: restoring mid-race goes on exactly as before", () => {
+    const s = racing();
+    const a = new World(s);
+    const script = InputScript.parse("up:2s, up+right:0.5s, up+action+right:0.6s, up:3s");
+    for (let i = 0; i < 120; i++) a.step(script.at(a.frame));
+    const save = a.save();
+    for (let i = 0; i < 600; i++) a.step(script.at(a.frame));
+    const first = JSON.stringify(a.snapshot()) + JSON.stringify(a.events);
+    a.restore(save);
+    for (let i = 0; i < 600; i++) a.step(script.at(a.frame));
+    assert.equal(JSON.stringify(a.snapshot()) + JSON.stringify(a.events), first);
+  });
+});
+
+describe("follow", () => {
+  const path = (follower: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    scene({
+      world: { gravity: 0 },
+      entities: [
+        { id: "lane", components: { transform: { x: 0, y: 0 }, track: { points: [[100, 100], [300, 100], [300, 300]], loop: false, laps: 0 } } },
+        { id: "creep", components: { transform: { x: 100, y: 100 }, body: { type: "kinematic", width: 20, height: 20 }, follow: follower, ...extra } },
+      ],
+    });
+
+  test("walks the path at its speed and arrives at the end", () => {
+    const w = run(path({ speed: 100 }), "", 1);
+    assert.ok(Math.abs(w.get("creep")!.transform.x - 200) < 1e-6);
+    const done = run(path({ speed: 100 }), "", 5);
+    assert.ok(Math.abs(done.get("creep")!.transform.y - 300) < 1e-6);
+    assert.equal(events(done, "arrive").length, 1);
+  });
+
+  test("remove: true takes it away at the end (an enemy that got through)", () => {
+    const w = run(path({ speed: 200, remove: true }), "", 3);
+    assert.equal(w.get("creep"), undefined);
+    assert.equal(events(w, "arrive").length, 1);
+  });
+});
+
+describe("motion check", () => {
+  const codes = (raw: unknown) => validateScene(raw).diagnostics.map((d) => d.code);
+
+  test("a driver needs a track that exists", () => {
+    const car = { transform: { x: 0, y: 0 }, body: { type: "dynamic", width: 20, height: 20 }, vehicle: {} };
+    assert.ok(codes({ world: { gravity: 0 }, entities: [{ id: "ai", components: { ...car, driver: {} } }] }).includes("E_DRIVER_NO_TRACK"));
+    assert.ok(codes({ world: { gravity: 0 }, entities: [{ id: "ai", components: { ...car, driver: { track: "nope" } } }] }).includes("E_DRIVER_TRACK"));
+  });
+
+  test("vehicles need a dynamic body and one controller; grip is a share", () => {
+    assert.ok(codes({ entities: [{ id: "c", components: { transform: { x: 0, y: 0 }, body: { type: "static", width: 20, height: 20 }, vehicle: {} } }] }).includes("E_VEHICLE_NEEDS_DYNAMIC_BODY"));
+    assert.ok(codes({ entities: [{ id: "c", components: { transform: { x: 0, y: 0 }, body: { type: "dynamic", width: 20, height: 20 }, vehicle: {}, topdown: {} } }] }).includes("E_TWO_CONTROLLERS"));
+    assert.ok(codes({ entities: [{ id: "c", components: { transform: { x: 0, y: 0 }, body: { type: "dynamic", width: 20, height: 20 }, vehicle: { grip: 3 } } }] }).includes("E_VEHICLE_RANGE"));
+  });
+
+  test("tracks need points, and an open track races once", () => {
+    assert.ok(codes({ entities: [{ id: "t", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0]] } } }] }).includes("E_TRACK_POINTS"));
+    assert.ok(codes({ entities: [{ id: "t", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [0, 0], [5, 5]] } } }] }).includes("E_TRACK_POINTS"));
+    assert.ok(codes({ entities: [{ id: "t", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [9, 0]], loop: false, laps: 3 } } }] }).includes("W_SPRINT_LAPS"));
+    assert.ok(codes({ world: { dimensions: 3 }, entities: [{ id: "t", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [9, 0], [9, 9]] } } }] }).includes("E_TRACK_POINTS"));
+  });
+
+  test("the racing fixture is clean, and a player car counts as a player", () => {
+    const diagnostics = validateScene(fixture("racing.scene.json")).diagnostics;
+    assert.deepEqual(diagnostics, []);
+  });
+});

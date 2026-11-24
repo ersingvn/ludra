@@ -1,3 +1,5 @@
+import { MOTION_COMPONENTS } from "./motion-components.ts";
+
 export type FieldSpec =
   | { type: "number"; default?: number; min?: number; description: string }
   | { type: "string"; default?: string; description: string }
@@ -51,6 +53,10 @@ export const COMPONENT_NAMES = [
   "camera3d",
   "tilemap",
   "tween",
+  "vehicle",
+  "driver",
+  "track",
+  "follow",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -502,6 +508,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       on: { type: "string", default: "", description: 'Start when this event fires (a built-in one like "checkpoint", or a name a script emits). Empty = start with the scene.' },
     },
   },
+  ...MOTION_COMPONENTS,
 };
 
 export interface Transform {

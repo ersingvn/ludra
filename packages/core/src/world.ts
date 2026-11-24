@@ -53,6 +53,8 @@ import {
   type Talking,
 } from "./story.ts";
 import { buildGrid, findPath, type NavGrid } from "./nav.ts";
+import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
+import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
 import type { CameraZone } from "./camera.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
@@ -149,6 +151,13 @@ export interface Entity {
   camera3d?: Camera3D;
   /** Tweens declared on the entity or started by its scripts. */
   tweens?: TweenState[];
+  /** A car: the player's, or a driver's (v1.0 motion). */
+  vehicle?: VehicleState;
+  driver?: Driver;
+  /** A race track or a path, with its racers' progress. */
+  track?: TrackState;
+  /** Walking along a track's points. */
+  follow?: FollowState;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -186,6 +195,16 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "choose"; entity: string; line: number; choice: number; text: string }
   /** A conversation ended. */
   | { type: "endtalk"; entity: string }
+  /** A racer passed a track's gate (`gate` is its point index). */
+  | { type: "gate"; entity: string; track: string; gate: number }
+  /** A racer finished a lap: `lap` laps done, `lapTime` in seconds, `best` when it is its fastest. */
+  | { type: "lap"; entity: string; track: string; lap: number; lapTime: number; best: boolean }
+  /** A racer finished the race in `place`, `raceTime` seconds in all. */
+  | { type: "finish"; entity: string; track: string; place: number; raceTime: number }
+  /** A vehicle boosted: "boost" (jump) or "drift" (a long drift's mini-turbo). */
+  | { type: "boost"; entity: string; kind: "boost" | "drift" }
+  /** A follower reached the end of its path. */
+  | { type: "arrive"; entity: string; path: string }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
 );
@@ -237,6 +256,10 @@ export interface WorldSnapshot {
   flags?: Record<string, Flag>;
   /** Who the player is talking to, when a conversation is open. */
   talking?: string;
+  /** The race on the scene's track, when there is one: each racer's lap, place and best lap. */
+  race?: Record<string, { lap: number; place: number; best: number; finished: boolean }>;
+  /** The rhythm chart's tally, when the scene has a beat with notes. */
+  notes?: { perfect: number; good: number; miss: number; combo: number; maxCombo: number; hit: number; total: number };
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -489,13 +512,17 @@ export class World {
     this.updatePlatformers(input, pressed);
     this.updateCharacters(input, pressed);
     this.updateTopdown(input);
+    this.updateVehicles(input, pressed);
     this.updateScripts(input, pressed);
     if (this.over) return;
     this.updatePatrols();
     this.updateChases();
+    updateFollowers({ entities: this.entities, dimensions: this.dimensions, emit: (event) => this.emit(event), remove: (e) => this.remove(e) });
     this.updateTweens();
     this.physics.step(this.physicsHost);
     this.updateTouches();
+    if (this.over) return;
+    this.updateRace();
     if (this.over) return;
     this.updateCollectibles();
     this.updateItems();
@@ -537,6 +564,7 @@ export class World {
       ...(Object.keys(this.items).length > 0 ? { items: { ...this.items } } : {}),
       ...(Object.keys(this.flags).length > 0 ? { flags: { ...this.flags } } : {}),
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
+      ...raceSnapshot(this.entities, this.frame),
       entities,
     };
   }
@@ -640,6 +668,15 @@ export class World {
       // A walker stays upright: a capsule that tips over has its feet in the floor and can't find a way.
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
+    }
+    if (entity.vehicle) {
+      const given = (def.components.vehicle ?? {}) as Record<string, unknown>;
+      if (this.dimensions === 3) for (const [key, value] of Object.entries(VEHICLE_3D)) if (given[key] === undefined) (entity.vehicle as unknown as Record<string, unknown>)[key] = value;
+      // Seen from above there is no gravity, and a car turns by its steering, not by bumps.
+      if (entity.body && this.dimensions === 2) {
+        entity.body.gravityScale = 0;
+        entity.body.fixedRotation = true;
+      }
     }
     const component = def.components.script;
     if (component) {
@@ -981,6 +1018,9 @@ export class World {
       get talking() {
         return world.talking;
       },
+      get race() {
+        return raceView(world.entities, world.frame);
+      },
       get: (id) => {
         const e = world.get(id);
         return e ? world.handle(e) : undefined;
@@ -1321,6 +1361,42 @@ export class World {
   /** Entities the player controls: platformers and topdown movers. */
   private players(): Entity[] {
     return this.entities.filter(isPlayer);
+  }
+
+  /** Cars: the player's from the keys, drivers' from the track. Nobody moves during a race's countdown. */
+  private updateVehicles(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
+    const race = this.entities.find((e) => e.track && e.track.laps > 0);
+    const waiting = !!race && this.frame <= Math.round(race.track!.countdown * 60);
+    const player = this.entities.find(isPlayer);
+    const emit = (event: VehicleEvent) => this.emit(event);
+    for (const e of this.entities) {
+      if (!e.vehicle || !e.body || e.removed) continue;
+      const track = (e.driver?.track ? this.get(e.driver.track) : undefined) ?? race ?? this.entities.find((x) => x.track);
+      let control = NO_CONTROL;
+      if (!waiting) {
+        if (e.driver) control = track?.track && track.track.points.length >= 2 ? driverControl(e, track, player, this.frame, this.dimensions === 3) : NO_CONTROL;
+        else control = keyControl(e.vehicle, held, pressed);
+      }
+      if (this.dimensions === 3) steerVehicle3D(e, control, track, emit);
+      else driveVehicle2D(e, control, track, emit);
+    }
+  }
+
+  /** Gates, laps and places; the player's finish wins (or, too far back, loses) the scene. */
+  private updateRace(): void {
+    const before = this.events.length;
+    updateTracks({ entities: this.entities, frame: this.frame, dimensions: this.dimensions, emit: (event) => this.emit(event) });
+    for (const event of this.events.slice(before)) {
+      if (event.type !== "finish") continue;
+      const racer = this.get(event.entity);
+      const track = this.get(event.track)?.track;
+      if (!racer || !isPlayer(racer) || !track) continue;
+      if (track.winPlace === 0 || event.place <= track.winPlace) {
+        this.won = true;
+        this.emit({ type: "win", entity: racer.id, goal: event.track, ...this.at(racer) });
+      } else this.gameOver(racer.id, "place");
+      return;
+    }
   }
 
   private updateTopdown(held: ReadonlySet<Action>): void {
@@ -1797,6 +1873,7 @@ export class World {
     b.vz = 0;
     b.grounded = false;
     b.standingOn = undefined;
+    if (player.vehicle) Object.assign(player.vehicle, { speed: 0, steer: 0, boostLeft: 0, drifting: false, driftTime: 0, driftDir: 0 });
     for (const p of [player.platformer, player.character]) {
       if (!p) continue;
       p.coyoteTimer = 0;
@@ -1822,7 +1899,14 @@ function createEntity(def: EntityDef): Entity {
   }
   if (c.topdown) entity.topdown = resolveComponent<Topdown>("topdown", c.topdown);
   if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), coyoteTimer: 0, bufferTimer: 0, jumping: false };
-  if (entity.platformer || entity.topdown || entity.character) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
+  if (c.vehicle) entity.vehicle = newVehicleState(resolveComponent<Vehicle>("vehicle", c.vehicle));
+  if (c.driver) entity.driver = resolveComponent<Driver>("driver", c.driver);
+  if (c.track) entity.track = { ...resolveComponent<TrackState>("track", c.track), racers: {}, finishers: 0 };
+  if (c.follow) {
+    const f = resolveComponent<FollowState>("follow", c.follow);
+    entity.follow = { ...f, along: f.start, arrived: false };
+  }
+  if (entity.platformer || entity.topdown || entity.character || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
   if (c.collectible) entity.collectible = resolveComponent<Collectible>("collectible", c.collectible);
   if (c.patrol) entity.patrol = { ...resolveComponent<Patrol>("patrol", c.patrol), originX: transform.x, originY: transform.y, originZ: transform.z };
   if (c.chase) {
@@ -1888,7 +1972,16 @@ function defaultCell(size: number, is3D: boolean): number {
 }
 
 function isPlayer(e: Entity): boolean {
-  return !!(e.platformer || e.topdown || e.character) && !!e.body;
+  return !!(e.platformer || e.topdown || e.character || (e.vehicle && !e.driver)) && !!e.body;
+}
+
+/** The race for snapshots and assertions ("race.player.place == 1"). */
+function raceSnapshot(entities: readonly Entity[], frame: number): Pick<WorldSnapshot, "race"> {
+  const view = raceView(entities, frame);
+  if (!view) return {};
+  const race: NonNullable<WorldSnapshot["race"]> = {};
+  for (const r of view.racers) race[r.id] = { lap: r.lap, place: r.place, best: r.best, finished: r.finished };
+  return { race };
 }
 
 /** A stomp is a falling player whose feet were above the enemy's top on the previous frame. */

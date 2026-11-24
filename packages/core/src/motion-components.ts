@@ -1,0 +1,67 @@
+import type { ComponentSpec } from "./components.ts";
+
+/**
+ * v1.0 motion components: vehicles, tracks and paths, the beat, flight. Kept apart from
+ * components.ts so the parts of v1.0 don't edit the same lines; COMPONENTS includes them.
+ * Defaults are 2D (px); 3D worlds use metres (see each description).
+ */
+export const MOTION_COMPONENTS = {
+  vehicle: {
+    description:
+      'A car the player drives (or a driver does): up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost. 2D: a top-down car with grip and drift on its body; transform.rotation is its heading (0 = facing right, clockwise), so draw its sprite facing right. Needs a dynamic body in a world with gravity 0. 3D: Rapier\'s raycast vehicle, four wheels with suspension under a dynamic box body; rotation y is its heading (0 = facing -z); speeds in m/s (defaults maxSpeed 28, accel 12, brake 30, reverse 8, drag 3, turn 90). With a track in the scene it races on it; off the track\'s road its top speed drops to offroad × maxSpeed.',
+    requires: ["transform", "body"],
+    fields: {
+      maxSpeed: { type: "number", min: 0, default: 420, description: "Top speed in px/s (3D: m/s)." },
+      accel: { type: "number", min: 0, default: 520, description: "Speed gained per second with full gas, px/s²." },
+      brake: { type: "number", min: 0, default: 1000, description: "Speed lost per second braking, px/s²." },
+      reverse: { type: "number", min: 0, default: 160, description: "Top speed backing up, px/s." },
+      drag: { type: "number", min: 0, default: 180, description: "Speed lost per second rolling with no gas, px/s²." },
+      turn: { type: "number", min: 0, default: 170, description: "Degrees per second it turns at full lock (from a quarter of top speed up; less below, none standing still)." },
+      grip: { type: "number", min: 0, default: 0.25, description: "Share of its sideways slide the tyres take away each frame (0..1). 1 = on rails, 0.1 = a loose rally car." },
+      drift: { type: "number", min: 0, default: 0.04, description: "Grip while drifting (action held while steering, above 30% of top speed): low = a long slide." },
+      boostSpeed: { type: "number", min: 1, default: 1.5, description: "Top speed multiplier while boosting." },
+      boostTime: { type: "number", min: 0, default: 1.2, description: "Seconds a boost (jump) lasts. 0 = no boosts." },
+      boosts: { type: "number", default: 3, description: "Boosts it has for the scene. -1 = unlimited." },
+      offroad: { type: "number", min: 0, default: 0.5, description: "Top speed off the track's road, as a share of maxSpeed." },
+      autoGas: { type: "boolean", default: false, description: "Always on the gas unless braking (one-button and touch racers)." },
+      wheelRadius: { type: "number", min: 0, default: 0.35, description: "3D only: wheel radius in m." },
+      suspension: { type: "number", min: 0, default: 0.3, description: "3D only: suspension rest length in m." },
+      stiffness: { type: "number", min: 0, default: 30, description: "3D only: suspension stiffness: 20 soft, 50 sporty." },
+    },
+  },
+  driver: {
+    description:
+      "Drives its vehicle around a track as an opponent: it aims at the road ahead, slows for corners and, with rubberBand, speeds up when behind the player and eases off ahead (so races stay close). Needs a vehicle and a track in the scene.",
+    requires: ["transform", "body", "vehicle"],
+    fields: {
+      track: { type: "string", default: "", description: "Id of the track to drive. Empty = the first track." },
+      skill: { type: "number", min: 0, default: 0.8, description: "0..1: 1 drives the line at full speed; lower drives slower, brakes earlier and wanders." },
+      rubberBand: { type: "number", min: 0, default: 0.15, description: "Up to this share faster when far behind the player (slower when far ahead). 0 = none." },
+    },
+  },
+  track: {
+    description:
+      'A line of points: a race track or a path. As a track (laps > 0) racers (vehicles) pass its gates in order: point 0 is the start and finish line, then every "every"-th point; crossing a gate\'s line within width / 2 of its point counts. Fires "gate", "lap" (with its time) and "finish" (with the place); world.race has each racer\'s lap, place and best lap. When the player finishes in winPlace or better the scene is won, worse is game over. As a path (laps 0) it is what "follow" walks along (tower-defense enemies, rails). In 3D points are [x, y, z] in metres on the ground (x/z).',
+    requires: ["transform"],
+    fields: {
+      points: { type: "points", description: "[[x, y], ...] in px (3D: [[x, y, z], ...] in m), in driving order. Absolute positions in the world." },
+      loop: { type: "boolean", default: true, description: "The last point joins the first (a circuit). false = from the first point to the last (a sprint, or a path)." },
+      laps: { type: "number", min: 0, default: 3, description: "Laps to race (a sprint is 1). 0 = a path, not a race." },
+      width: { type: "number", min: 0, default: 0, description: "Width of the road. 0 = 160 px (3D: 12 m). Gates are this wide; beyond half of it from the line a vehicle is off the road." },
+      every: { type: "number", min: 1, default: 1, description: "A gate every this many points (for long, finely drawn tracks)." },
+      winPlace: { type: "number", min: 0, default: 0, description: "The player must finish in this place or better to win; worse is game over. 0 = finishing at all wins." },
+      countdown: { type: "number", min: 0, default: 0, description: "Seconds before the start: no vehicle moves until then (world.race.countdown counts down)." },
+    },
+  },
+  follow: {
+    description:
+      'Moves the entity along a track\'s points at a steady speed (by velocity, so a kinematic body carries what stands on it): tower-defense enemies, trains, rails, a patrol on a curve. On an open path (loop false) it stops at the end and fires "arrive" (and is removed with remove: true). Needs a track (laps 0 makes it a plain path).',
+    requires: ["transform"],
+    fields: {
+      path: { type: "string", default: "", description: "Id of the track or path to follow. Empty = the first one." },
+      speed: { type: "number", min: 0, default: 80, description: "px/s along the path (3D: m/s)." },
+      start: { type: "number", min: 0, default: 0, description: "How far along the path it starts, px (m)." },
+      remove: { type: "boolean", default: false, description: "Removed when it reaches the end of an open path." },
+    },
+  },
+} satisfies Record<string, ComponentSpec>;

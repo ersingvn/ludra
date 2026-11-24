@@ -3,6 +3,7 @@ import { AUDIO_EXTENSIONS, EFFECT_FIELDS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, MOD
 import { isKnownSound, validateMusic, validateSounds } from "./sound.ts";
 import { expandTilemaps } from "./tilemap.ts";
 import { dialogueGives, validateDialogue, validateStoryEntity } from "./story.ts";
+import { validateMotion } from "./motion-validate.ts";
 import { EVENT_TYPES, type Diagnostic, type SceneDef } from "./types.ts";
 
 export interface ValidationResult {
@@ -388,12 +389,14 @@ export function validateScene(input: unknown): ValidationResult {
     validateStoryEntity(components, path, label, error, warn, itemSources, itemNeeds);
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
+    if (("vehicle" in components && !("driver" in components)) || "flight" in components) hasPlayer = true;
     // Only bodies that gravity actually pulls down need something to stand on.
-    const falls = body && bodyType === "dynamic" && !("topdown" in components) && body.gravityScale !== 0;
+    const falls = body && bodyType === "dynamic" && !("topdown" in components) && !(!is3D && "vehicle" in components) && body.gravityScale !== 0;
     if (falls && worldGravity !== 0) hasDynamic = true;
     if (body && bodyType !== "dynamic" && body.sensor !== true) hasSolid = true;
   });
 
+  validateMotion(raw.entities, is3D, error, warn);
   if (hasDynamic && !hasSolid) {
     warn(
       "W_NOTHING_TO_STAND_ON",

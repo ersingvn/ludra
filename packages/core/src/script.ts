@@ -109,6 +109,8 @@ export interface ScriptWorld {
   /** Story state: flag name → number, string or boolean ("metSmith", "quest"). Read and write like an object. Carried to the next scene. */
   flags: Record<string, number | string | boolean>;
   /** The open conversation (`dialogue` component), or undefined: who, which line, its text, speaker and choices, the highlighted choice. */
+  /** The race on the scene's track (v1.0): laps, countdown and each racer's lap, place and best lap, best place first. undefined without a track. */
+  readonly race: import("./track.ts").RaceView | undefined;
   readonly talking: { entity: string; line: number; choice: number; text: string; speaker: string; choices: string[] } | undefined;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */
