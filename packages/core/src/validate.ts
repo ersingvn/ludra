@@ -388,6 +388,8 @@ export function validateScene(input: unknown): ValidationResult {
     validateStoryEntity(components, path, label, error, warn, itemSources, itemNeeds);
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
+    // The pointer plays these: clicking, dragging, buttons.
+    if ("clickable" in components || "ui" in components) hasPlayer = true;
     // Only bodies that gravity actually pulls down need something to stand on.
     const falls = body && bodyType === "dynamic" && !("topdown" in components) && body.gravityScale !== 0;
     if (falls && worldGravity !== 0) hasDynamic = true;

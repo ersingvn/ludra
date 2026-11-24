@@ -1,0 +1,299 @@
+{
+  "name": "Cards",
+  "world": {
+    "background": "#1f5e3a",
+    "seed": 7
+  },
+  "entities": [
+    {
+      "id": "rules",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "script": {
+          "src": "scripts/rules.ts"
+        }
+      }
+    },
+    {
+      "id": "draw",
+      "components": {
+        "transform": {
+          "x": 110,
+          "y": 200
+        },
+        "sprite": {
+          "color": "rgba(255,255,255,0.08)",
+          "width": 76,
+          "height": 106
+        },
+        "pile": {
+          "name": "draw",
+          "up": "down",
+          "shuffle": true,
+          "drop": false
+        }
+      }
+    },
+    {
+      "id": "table",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 200
+        },
+        "sprite": {
+          "color": "rgba(255,255,255,0.08)",
+          "width": 76,
+          "height": 106
+        },
+        "pile": {
+          "name": "table",
+          "dx": 30,
+          "up": "up"
+        }
+      }
+    },
+    {
+      "id": "hand",
+      "components": {
+        "transform": {
+          "x": 300,
+          "y": 420
+        },
+        "sprite": {
+          "color": "rgba(255,255,255,0.04)",
+          "width": 76,
+          "height": 106
+        },
+        "pile": {
+          "name": "hand",
+          "dx": 80,
+          "up": "up",
+          "drop": false
+        }
+      }
+    },
+    {
+      "id": "deal",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "ui": {
+          "type": "button",
+          "anchor": "bottom-right",
+          "x": -20,
+          "y": -20,
+          "width": 140,
+          "height": 48,
+          "text": "Deal"
+        },
+        "script": {
+          "src": "scripts/deal.ts"
+        }
+      }
+    },
+    {
+      "id": "count",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "ui": {
+          "type": "text",
+          "anchor": "top-left",
+          "x": 20,
+          "y": 16,
+          "width": 300,
+          "height": 30,
+          "text": "Deck {pile.draw} · Table {pile.table}"
+        }
+      }
+    },
+    {
+      "id": "c-s1",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "1♠",
+          "suit": "♠",
+          "rank": 1,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-s2",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "2♠",
+          "suit": "♠",
+          "rank": 2,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-s3",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "3♠",
+          "suit": "♠",
+          "rank": 3,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-s4",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "4♠",
+          "suit": "♠",
+          "rank": 4,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-s5",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "5♠",
+          "suit": "♠",
+          "rank": 5,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-h1",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "1♥",
+          "suit": "♥",
+          "rank": 1,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-h2",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "2♥",
+          "suit": "♥",
+          "rank": 2,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-h3",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "3♥",
+          "suit": "♥",
+          "rank": 3,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-h4",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "4♥",
+          "suit": "♥",
+          "rank": 4,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    },
+    {
+      "id": "c-h5",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "card": {
+          "face": "5♥",
+          "suit": "♥",
+          "rank": 5,
+          "pile": "draw"
+        },
+        "clickable": {
+          "drag": true
+        }
+      }
+    }
+  ]
+}

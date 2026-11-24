@@ -21,7 +21,10 @@ type Subject =
   /** How many of an item the player carries, or a story flag. */
   | { kind: "items"; name: string }
   | { kind: "flags"; name: string }
-  | { kind: "state"; id: string; key: string };
+  | { kind: "state"; id: string; key: string }
+  /** Cards in a pile, or what is selected (a count). */
+  | { kind: "pile"; name: string }
+  | { kind: "selected" };
 
 type Value = number | boolean | string;
 
@@ -57,12 +60,16 @@ export function parseAssertion(source: string): Assertion {
     subject = { kind: lhs.slice(0, dot) as "items" | "flags", name: lhs.slice(dot + 1) };
   } else if (stateMatch) {
     subject = { kind: "state", id: stateMatch[1]!, key: stateMatch[2]! };
+  } else if (/^pile\.[\w-]+$/.test(lhs)) {
+    subject = { kind: "pile", name: lhs.slice("pile.".length) };
+  } else if (lhs === "selected") {
+    subject = { kind: "selected" };
   } else {
     const dot = lhs.lastIndexOf(".");
     const field = lhs.slice(dot + 1);
     if (dot <= 0 || !(ENTITY_FIELDS as readonly string[]).includes(field)) {
       throw new AssertionSyntaxError(
-        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
+        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, pile.<name>, selected, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
       );
     }
     subject = { kind: "entity", id: lhs.slice(0, dot), field: field as EntityField };
@@ -116,6 +123,14 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
       label = `events.${subject.name}`;
       break;
     }
+    case "pile":
+      actual = snapshot.piles?.[subject.name]?.length ?? 0;
+      label = `pile.${subject.name}`;
+      break;
+    case "selected":
+      actual = snapshot.selected?.length ?? 0;
+      label = "selected";
+      break;
     case "items":
       // An item the player never had counts as 0.
       actual = snapshot.items?.[subject.name] ?? 0;

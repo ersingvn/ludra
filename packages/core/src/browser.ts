@@ -7,6 +7,7 @@ import { drawDialogue } from "./dialogue-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
 import { InputScript, withPointer, type PointerInput } from "./input.ts";
+import { drawCard, drawSelection, drawUIElement } from "./ui.ts";
 import { LABEL_HEIGHT, layoutLabels, type Label } from "./labels.ts";
 import { ParticleSystem } from "./particles.ts";
 import { pixelText } from "./pixelfont.ts";
@@ -1407,7 +1408,11 @@ class View {
     ctx.scale(zoom, zoom);
     ctx.translate(-cameraX, -cameraY);
     const layer = (e: Entity) => e.sprite?.layer ?? 0;
-    const visible = world.entities.filter((e) => (e.sprite || e.script?.module.draw) && !this.hidden.has(e.id)).sort((a, b) => layer(a) - layer(b));
+    // Cards draw in pile order, the one being dragged on top.
+    const visible = world.entities
+      .filter((e) => (e.sprite || e.card || e.script?.module.draw) && !e.ui && !this.hidden.has(e.id))
+      .sort((a, b) => layer(a) - layer(b) || (a.card?.order ?? 0) - (b.card?.order ?? 0));
+    const theme = { font: firstFont(this.scene), image: (path: string) => this.images.get(path) };
     for (const e of visible) {
       const shift = this.shifted(e);
       if (shift) {
@@ -1426,10 +1431,15 @@ class View {
         this.drawSprite(ctx, e, world.time);
         ctx.restore();
       }
+      if (e.card && !e.sprite && !e.script?.module.draw) {
+        const s = world.interaction;
+        drawCard(ctx, e, { hover: world.pointer.over === e.id && !!e.clickable, dragging: s.dragging === e.id, selected: s.selected.includes(e.id) }, theme);
+      }
       if (e.script?.module.draw) this.drawHook(ctx, world, e, "draw", viewInfo);
       if (shift) ctx.restore();
     }
     this.particles.draw(ctx);
+    if (world.interaction.selected.length > 0 || world.interaction.box) drawSelection(ctx, world.entities, world.interaction, zoom);
     if (this.studio.grid > 0) drawGrid(ctx, this.studio.grid, viewInfo);
     if (this.studio.ghost) drawGhost(ctx, this.scene, this.studio.ghost, this.images, zoom);
     if (this.debug) this.drawDebug(ctx, world, zoom);
@@ -1442,6 +1452,13 @@ class View {
   /** The HUD: the game's own drawUI hooks, or the default one with its end screens. */
   private drawInterface(ctx: CanvasRenderingContext2D, world: World, muted: boolean, continues: boolean, viewInfo: DrawContext["view"]): void {
     const { width: viewWidth, height: viewHeight } = ctx.canvas;
+    // ui elements in the engine's look, unless their own drawUI hook draws them.
+    const elements = world.entities.filter((e) => e.ui?.visible && !e.script?.module.drawUI && !this.hidden.has(e.id)).sort((a, b) => a.ui!.layer - b.ui!.layer);
+    const theme = { font: firstFont(this.scene), image: (path: string) => this.images.get(path) };
+    for (const e of elements) {
+      const pressing = world.interaction.pressOn === e.id && world.pointer.down;
+      drawUIElement(ctx, e, { width: viewWidth, height: viewHeight }, world.uiText(e), world.uiValue(e), { hover: world.pointer.over === e.id, down: pressing }, theme);
+    }
     if (world.hasHook("drawUI")) {
       // The game draws its own interface.
       for (const e of [...world.entities]) if (e.script?.module.drawUI) this.drawHook(ctx, world, e, "drawUI", viewInfo);
@@ -1456,7 +1473,8 @@ class View {
     ctx.textAlign = "left";
     ctx.font = "600 18px system-ui, sans-serif";
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(parts.join("   "), 16, 30);
+    // A game with its own ui elements has its own interface: no score line over it.
+    if (elements.length === 0) ctx.fillText(parts.join("   "), 16, 30);
     ctx.textAlign = "right";
     ctx.font = "500 13px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
