@@ -251,9 +251,7 @@ describe("shooters", () => {
     const s = arena([ship({ shooter: { projectile: "bolt", rate: 1, aim: "pointer" } })], prefabs);
     const before = run(s, "action:2f", 0.1);
     assert.equal(angleOf(shots(before)[0]!), 0, "no pointer: facing (right)");
-    const w = new World(s);
-    (w as unknown as { pointer: { x: number; y: number } }).pointer = { x: 320, y: 100 };
-    simulate(w, InputScript.parse("action:2f"), 3);
+    const w = run(s, "action+move:320,100:2f", 0.05);
     assert.equal(angleOf(shots(w)[0]!), -90);
   });
 

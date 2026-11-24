@@ -24,7 +24,13 @@ type Subject =
   /** An entity's health left (0 once it is gone), and how many living things with health a team has. */
   | { kind: "health"; id: string }
   | { kind: "alive"; team: string }
-  | { kind: "state"; id: string; key: string };
+  | { kind: "state"; id: string; key: string }
+  /** v1.0 motion: a racer on the scene's track, or the rhythm chart's tally. */
+  | { kind: "race"; id: string; field: (typeof RACE_FIELDS)[number] }
+  | { kind: "notes"; field: (typeof NOTES_FIELDS)[number] };
+
+const RACE_FIELDS = ["lap", "place", "best", "finished"] as const;
+const NOTES_FIELDS = ["perfect", "good", "miss", "combo", "maxCombo", "hit", "total"] as const;
 
 type Value = number | boolean | string;
 
@@ -40,7 +46,7 @@ export interface Assertion {
 export class AssertionSyntaxError extends Error {}
 
 const EXAMPLES =
-  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true", "health.player >= 2", "alive.enemy == 0", "wave == 3".';
+  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true", "health.player >= 2", "alive.enemy == 0", "wave == 3", "race.player.place == 1", "notes.miss == 0".';
 
 /** Parses `<subject> <op> <value> [at <time|end>]`. */
 export function parseAssertion(source: string): Assertion {
@@ -62,6 +68,14 @@ export function parseAssertion(source: string): Assertion {
   } else if (/^(items|flags)\.[\w-]+$/.test(lhs)) {
     const dot = lhs.indexOf(".");
     subject = { kind: lhs.slice(0, dot) as "items" | "flags", name: lhs.slice(dot + 1) };
+  } else if (/^race\.[\w-]+\.\w+$/.test(lhs)) {
+    const [, id = "", field = ""] = lhs.split(".");
+    if (!(RACE_FIELDS as readonly string[]).includes(field)) throw new AssertionSyntaxError(`"${lhs}": a racer has ${RACE_FIELDS.join(", ")}, e.g. "race.player.place == 1".`);
+    subject = { kind: "race", id, field: field as (typeof RACE_FIELDS)[number] };
+  } else if (/^notes\.\w+$/.test(lhs)) {
+    const field = lhs.slice("notes.".length);
+    if (!(NOTES_FIELDS as readonly string[]).includes(field)) throw new AssertionSyntaxError(`"${lhs}": the chart has ${NOTES_FIELDS.join(", ")}, e.g. "notes.miss == 0".`);
+    subject = { kind: "notes", field: field as (typeof NOTES_FIELDS)[number] };
   } else if (stateMatch) {
     subject = { kind: "state", id: stateMatch[1]!, key: stateMatch[2]! };
   } else {
@@ -155,6 +169,22 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
       actual = snapshot.alive?.[subject.team] ?? 0;
       label = `alive.${subject.team}`;
       break;
+    case "race": {
+      label = `race.${subject.id}.${subject.field}`;
+      const racer = snapshot.race?.[subject.id];
+      if (!racer) {
+        const why = snapshot.race ? `"${subject.id}" isn't racing (racers: ${Object.keys(snapshot.race).join(", ") || "none yet"})` : "the scene has no track with laps";
+        return { source, pass: false, actual: undefined, time, message: `${label}: ${why} at ${time.toFixed(2)}s.` };
+      }
+      actual = racer[subject.field];
+      break;
+    }
+    case "notes": {
+      label = `notes.${subject.field}`;
+      if (!snapshot.notes) return { source, pass: false, actual: undefined, time, message: `${label}: the scene has no beat with notes.` };
+      actual = snapshot.notes[subject.field];
+      break;
+    }
     case "state": {
       const entity = snapshot.entities[subject.id];
       label = `${subject.id}.state.${subject.key}`;

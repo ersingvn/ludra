@@ -5,6 +5,7 @@ import { expandTilemaps } from "./tilemap.ts";
 import { dialogueGives, validateDialogue, validateStoryEntity } from "./story.ts";
 import { validateCombatEntity } from "./combat.ts";
 import { validateSpawnEntity, validateWaves } from "./spawn.ts";
+import { validateMotion } from "./motion-validate.ts";
 import { EVENT_TYPES, type Diagnostic, type SceneDef } from "./types.ts";
 
 export interface ValidationResult {
@@ -396,12 +397,14 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
     validateSpawnEntity(components, path, label, prefabNames, prefabDefs, error, warn);
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
+    if (("vehicle" in components && !("driver" in components)) || "flight" in components) hasPlayer = true;
     // Only bodies that gravity actually pulls down need something to stand on.
-    const falls = body && bodyType === "dynamic" && !("topdown" in components) && body.gravityScale !== 0;
+    const falls = body && bodyType === "dynamic" && !("topdown" in components) && !(!is3D && "vehicle" in components) && body.gravityScale !== 0;
     if (falls && worldGravity !== 0) hasDynamic = true;
     if (body && bodyType !== "dynamic" && body.sensor !== true) hasSolid = true;
   });
 
+  validateMotion(raw.entities, is3D, error, warn);
   if (hasDynamic && !hasSolid) {
     warn(
       "W_NOTHING_TO_STAND_ON",
@@ -820,6 +823,11 @@ function checkField(spec: FieldSpec, value: unknown): string | undefined {
       return isObject(value) && Object.entries(value).every(([k, v]) => ["x", "y", "z"].includes(k) && typeof v === "number" && Number.isFinite(v))
         ? undefined
         : `must be degrees: a number in 2D, or { "x": 0, "y": 45, "z": 0 } in 3D, got ${describe(value)}.`;
+    case "path":
+      if (typeof value === "string") return undefined;
+      return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
+        ? undefined
+        : `must be a track's id or a list of points like [[100, 200], [400, 200]], got ${describe(value)}.`;
     case "points":
       return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
         ? undefined

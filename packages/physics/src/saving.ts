@@ -15,6 +15,8 @@ interface LinkRefs {
   joints: ({ handle: number } | undefined)[];
   anchors: { handle: number }[];
   controller?: unknown;
+  /** A 3D vehicle's raycast controller (settings and per-step results: rebuilt on restore). */
+  car?: unknown;
 }
 
 interface HandleWorld<B, C, J> {
@@ -30,6 +32,7 @@ export interface SavedLink {
   joints: (number | undefined)[];
   anchors: number[];
   controller: boolean;
+  car?: boolean;
   /** Everything else on the link: numbers and small vectors. */
   plain: Record<string, unknown>;
 }
@@ -42,7 +45,7 @@ export interface SavedEngine {
 
 export function saveEngine(snapshot: Uint8Array, links: Iterable<LinkRefs>, pendingJoints: readonly { entity: Entity; index: number }[]): SavedEngine {
   const saved: SavedLink[] = [];
-  for (const { entity, body, collider, joints, anchors, controller, ...plain } of links) {
+  for (const { entity, body, collider, joints, anchors, controller, car, ...plain } of links) {
     saved.push({
       id: entity.id,
       body: body.handle,
@@ -50,6 +53,7 @@ export function saveEngine(snapshot: Uint8Array, links: Iterable<LinkRefs>, pend
       joints: joints.map((j) => j?.handle),
       anchors: anchors.map((a) => a.handle),
       controller: controller !== undefined,
+      ...(car !== undefined ? { car: true } : {}),
       plain: copyPlain(plain),
     });
   }
@@ -65,12 +69,14 @@ export function restoreLinks<B, C, J, L>(
   entities: readonly Entity[],
   world: HandleWorld<B, C, J>,
   controllerFor: (entity: Entity) => unknown,
+  carFor?: (entity: Entity, body: B) => unknown,
 ): { links: L[]; pendingJoints: { entity: Entity; index: number }[] } {
   const byId = new Map(entities.map((e) => [e.id, e]));
   const links: L[] = [];
   for (const s of saved.links) {
     const entity = byId.get(s.id);
     if (!entity) continue;
+    const body = world.getRigidBody(s.body);
     links.push({
       ...copyPlain(s.plain),
       entity,
@@ -79,6 +85,7 @@ export function restoreLinks<B, C, J, L>(
       joints: s.joints.map((h) => (h === undefined ? undefined : world.getImpulseJoint(h))),
       anchors: s.anchors.map((h) => world.getRigidBody(h)),
       ...(s.controller ? { controller: controllerFor(entity) } : {}),
+      ...(s.car && carFor ? { car: carFor(entity, body) } : {}),
     } as L);
   }
   const pendingJoints = saved.pendingJoints.flatMap((p) => {

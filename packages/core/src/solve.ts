@@ -1,3 +1,4 @@
+import { racePlayer, solveRace } from "./race.ts";
 import { FPS } from "./time.ts";
 import type { Action } from "./types.ts";
 import type { Entity, World, WorldSave } from "./world.ts";
@@ -73,6 +74,8 @@ export interface SolveResult {
   closest?: { frame: number; distance: number; x: number; y: number; z?: number; inputs: string };
   /** Timing windows of each press in the solution (jumps and actions). */
   windows?: TimingWindow[];
+  /** A race (a player vehicle on a track): the lap times driven, the best, the place. */
+  race?: { laps: number[]; best?: number; place?: number; finished: boolean };
 }
 
 interface Cell {
@@ -115,6 +118,22 @@ export function solve(make: () => World, options: SolveOptions = {}): SolveResul
   const random = mulberry32(options.seed ?? 1);
 
   let world = make();
+  // A race is driven, not explored: a beam along the track (race.ts).
+  if (!options.choices && world.canSave && racePlayer(world)) {
+    const r = solveRace(make, { budget, deadline: options.deadline, maxSeconds: options.maxSeconds, allowDeaths: options.allowDeaths, goal: options.goal });
+    return {
+      solved: r.solved,
+      inputs: r.inputs,
+      frame: r.frame,
+      exhausted: false,
+      explored: r.explored,
+      cells: 0,
+      method: "save",
+      strategy: "beam",
+      windows: [],
+      race: { laps: r.laps, best: r.best, place: r.place, finished: r.finished },
+    };
+  }
   const method = world.canSave ? "save" : "replay";
   const player = findPlayer(world);
   if (!player) throw new Error("solve needs a player: an entity with platformer, topdown or character.");
@@ -564,7 +583,7 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
 const NOTHING: ReadonlySet<Action> = new Set();
 
 export function findPlayer(world: World): Entity | undefined {
-  return world.entities.find((e) => e.platformer || e.character || (e.topdown && e.body?.type !== "static"));
+  return world.entities.find((e) => e.platformer || e.character || (e.topdown && e.body?.type !== "static") || (e.vehicle && !e.driver && e.body));
 }
 
 /** What a player can do at once, by how it is controlled. */
@@ -578,6 +597,7 @@ export function defaultChoices(player: Entity): Action[][] {
   }
   const moves: Action[][] = [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"]];
   if (player.character) return [...moves, ...moves.map((m) => [...m, "jump" as Action]), ...(trigger ? moves.map((m) => [...m, trigger]) : [])];
+  if (player.vehicle) return [[], ["up"], ["up", "left"], ["up", "right"], ["down"], ["down", "left"], ["down", "right"], ["up", "action", "left"], ["up", "action", "right"], ["up", "jump"]];
   if (trigger) return [...moves, ...moves.slice(1).map((m) => [...m, trigger]), [trigger]];
   return [...moves, ["action"]];
 }

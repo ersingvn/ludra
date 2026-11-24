@@ -112,7 +112,18 @@ export interface ScriptWorld {
   /** Story state: flag name → number, string or boolean ("metSmith", "quest"). Read and write like an object. Carried to the next scene. */
   flags: Record<string, number | string | boolean>;
   /** The open conversation (`dialogue` component), or undefined: who, which line, its text, speaker and choices, the highlighted choice. */
+  /** The race on the scene's track (v1.0): laps, countdown and each racer's lap, place and best lap, best place first. undefined without a track. */
+  readonly race: import("./track.ts").RaceView | undefined;
+  /** The scene's beat clock (v1.0): bpm, beat (with its fraction), index, phase 0..1, onBeat, the chart's tally and upcoming notes. undefined without a "beat". */
+  readonly beat: import("./beat.ts").BeatView | undefined;
   readonly talking: { entity: string; line: number; choice: number; text: string; speaker: string; choices: string[] } | undefined;
+  /**
+   * The pointer (mouse, touch or pen): where it is in the world (`x`, `y`) and on the screen
+   * (`screenX`, `screenY`, canvas px), whether it's `down`, went down (`pressed`) or up (`released`)
+   * this frame, and the entity it's `over`. `present` is false until there has been a pointer.
+   * Input scripts move it: "click:200,120", "drag:100,100>300,100:0.5s".
+   */
+  readonly pointer: ScriptPointer;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */
   all(component?: string): ScriptEntity[];
@@ -193,6 +204,18 @@ export interface ScriptWorld {
    * don't cover. Rapier runs y-up, so convert points with toRapier/fromRapier.
    */
   readonly physics: { readonly name: string; readonly raw: unknown };
+}
+
+export interface ScriptPointer {
+  readonly x: number;
+  readonly y: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly down: boolean;
+  readonly pressed: boolean;
+  readonly released: boolean;
+  readonly over: ScriptEntity | undefined;
+  readonly present: boolean;
 }
 
 export interface ScriptInput {

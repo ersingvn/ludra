@@ -638,7 +638,7 @@ export class ThreeRenderer implements Renderer3D {
   private updateRig(world: WorldView, dt: number): void {
     const cameraEntity = world.entities.find((e) => e.camera3d);
     const spec: Camera3D = cameraEntity?.camera3d ?? DEFAULT_CAMERA;
-    const target = (spec.target ? world.entities.find((e) => e.id === spec.target) : undefined) ?? world.entities.find((e) => e.character) ?? undefined;
+    const target = (spec.target ? world.entities.find((e) => e.id === spec.target) : undefined) ?? world.entities.find((e) => e.character || e.flight || (e.vehicle && !e.driver)) ?? undefined;
     const yaw = (this.rig?.yaw ?? spec.yaw) + (spec.mode === "orbit" ? spec.orbitSpeed * dt : 0);
     this.camera.fov = spec.fov;
     this.camera.updateProjectionMatrix();
@@ -650,12 +650,17 @@ export class ThreeRenderer implements Renderer3D {
       const t = cameraEntity?.transform ?? { x: 0, y: 10, z: 18 };
       position = new THREE.Vector3(t.x, t.y, t.z);
       look = new THREE.Vector3(spec.lookAt.x ?? 0, spec.lookAt.y ?? 0, spec.lookAt.z ?? 0);
+    } else if (spec.mode === "thirdPerson" && spec.pose) {
+      // Placed by the simulation (motion3d.ts), already pulled in front of walls.
+      position = new THREE.Vector3(spec.pose.x, spec.pose.y, spec.pose.z);
+      look = new THREE.Vector3(spec.pose.lookX, spec.pose.lookY, spec.pose.lookZ);
     } else if (spec.mode === "firstPerson" && target) {
       const eye = (target.body?.height ?? 1.8) * 0.4;
       position = center.clone().add(new THREE.Vector3(0, eye, 0));
-      // Facing -z at a turn of 0; a turn of -90 faces +x.
+      // Facing -z at a turn of 0; a turn of -90 faces +x. Looking up or down tilts it (character look, flight).
       const turn = target.transform.rotationY * DEG;
-      look = position.clone().add(new THREE.Vector3(-Math.sin(turn), 0, -Math.cos(turn)));
+      const pitch = (target.character && target.character.look !== "none" ? target.character.pitch : target.flight ? target.transform.rotationX : 0) * DEG;
+      look = position.clone().add(new THREE.Vector3(-Math.sin(turn) * Math.cos(pitch), Math.sin(pitch), -Math.cos(turn) * Math.cos(pitch)));
     } else if (target || spec.mode === "orbit") {
       position = center.clone().add(new THREE.Vector3(Math.sin(yaw * DEG) * spec.distance, spec.height, Math.cos(yaw * DEG) * spec.distance));
       look = center.clone().add(new THREE.Vector3(0, (target?.body?.height ?? 0) * 0.25, 0));

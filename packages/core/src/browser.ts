@@ -7,7 +7,7 @@ import { drawDialogue } from "./dialogue-ui.ts";
 import { drawHealth } from "./combat-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
-import { InputScript } from "./input.ts";
+import { InputScript, withLook, withPointer, type LookInput, type PointerInput } from "./input.ts";
 import { LABEL_HEIGHT, layoutLabels, type Label } from "./labels.ts";
 import { ParticleSystem } from "./particles.ts";
 import { pixelText } from "./pixelfont.ts";
@@ -408,7 +408,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     return saved ? { exists: true, scene: saved.scene } : { exists: false };
   };
   const newWorld = (def: SceneDef, carry: Carry | undefined, checkpoint?: string) => {
-    const made = new World(def, { scripts, carry, progress: progressOption(), ...(checkpoint ? { checkpoint } : {}) });
+    const made = new World(def, { scripts, carry, progress: progressOption(), view: { width: ctx.canvas.width, height: ctx.canvas.height }, ...(checkpoint ? { checkpoint } : {}) });
     progressEvents = 0;
     return made;
   };
@@ -707,6 +707,74 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
   }
   let pressedBefore: ReadonlySet<Action> = new Set();
 
+  // The pointer: mouse, touch and pen are one pointer (the primary one). A touch on the on-screen
+  // buttons is theirs, not the game's. A click shorter than a frame still reaches the simulation.
+  let pointerAt: { x: number; y: number } | undefined;
+  let pointerDown = false;
+  let pointerTap = false;
+  const canvasPoint = (clientX: number, clientY: number, strict: boolean) => {
+    const r = screen.output.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return undefined;
+    if (strict && (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom)) return undefined;
+    return { x: ((clientX - r.left) / r.width) * ctx.canvas.width, y: ((clientY - r.top) / r.height) * ctx.canvas.height };
+  };
+  const onPointer = (event: PointerEvent) => {
+    if (!event.isPrimary) return;
+    if (event.type === "pointerup" || event.type === "pointercancel") {
+      pointerDown = false;
+      return;
+    }
+    if (event.pointerType !== "mouse" && touch?.covers(event.clientX, event.clientY)) return;
+    if (event.type === "pointerdown") {
+      if (event.button !== 0) return;
+      const at = canvasPoint(event.clientX, event.clientY, true);
+      if (!at) return;
+      sounds.unlock();
+      pointerAt = at;
+      pointerDown = pointerTap = true;
+      return;
+    }
+    pointerAt = canvasPoint(event.clientX, event.clientY, false) ?? pointerAt;
+  };
+  /** Where the pointer is for the simulation: on the screen, and in the world through the camera that was drawn. */
+  const pointerInput = (): PointerInput | undefined => {
+    if (!pointerAt) return undefined;
+    const seen = view.renderer ? undefined : view.lastView;
+    const place = seen ? { x: seen.cameraX + pointerAt.x / seen.zoom, y: seen.cameraY + pointerAt.y / seen.zoom } : {};
+    return { ...place, sx: pointerAt.x, sy: pointerAt.y, down: pointerDown || pointerTap };
+  };
+  // Looking around (v1.0 motion): with a character that looks or a flyer, a click locks the mouse to
+  // the game and its movement turns the view; a finger dragging on the game does the same, and the
+  // right stick. What a frame gathers goes into its first step as "look" (degrees), like a script's look:dx,dy.
+  const lookTurn: LookInput = { dx: 0, dy: 0 };
+  let padLook = { x: 0, y: 0 };
+  const looker = () => world.entities.find((e) => (e.character && e.character.look !== "none") || e.flight);
+  const sensitivity = () => looker()?.character?.sensitivity ?? 0.15;
+  const onLook = (event: PointerEvent | MouseEvent) => {
+    if (!looker()) return;
+    if (document.pointerLockElement === canvas) {
+      lookTurn.dx += event.movementX * sensitivity();
+      lookTurn.dy += event.movementY * sensitivity();
+    } else if (event instanceof PointerEvent && event.pointerType !== "mouse" && pointerDown && event.type === "pointermove") {
+      lookTurn.dx += event.movementX * sensitivity() * 2;
+      lookTurn.dy += event.movementY * sensitivity() * 2;
+    }
+  };
+  if (typeof document !== "undefined") {
+    canvas.addEventListener("click", () => {
+      if (looker() && document.pointerLockElement !== canvas && !menu) canvas.requestPointerLock?.()?.catch?.(() => {});
+    });
+    window.addEventListener("mousemove", onLook);
+    window.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse") onLook(event);
+    });
+  }
+  if (typeof document !== "undefined") {
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) window.addEventListener(type, onPointer);
+    // Touches on the game are the pointer, not scrolling or zooming the page.
+    canvas.style.touchAction = "none";
+  }
+
   const stepOnce = (input: ReadonlySet<Action>) => {
     try {
       world.step(input);
@@ -720,6 +788,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
       crashed(crash);
     }
     tapped.clear();
+    pointerTap = false;
     view.step(world, (sound) => sounds.play(sound));
   };
 
@@ -732,6 +801,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     if (!paused && !menu) accumulator += Math.min(MAX_FRAME_TIME, (now - last) / 1000);
     last = now;
     const pad = gamepads.poll();
+    padLook = pad.look;
     if (pad.mute) sounds.muted = !sounds.muted;
     pressed = touch && touch.held.size > 0 ? new Set([...pad.actions, ...touch.held]) : pad.actions;
     if (pad.pause) {
@@ -750,8 +820,13 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     for (const action of suppressed) if (!held.has(action) && !pressed.has(action)) suppressed.delete(action);
     const input = () => {
       const all = tapped.size > 0 || pressed.size > 0 ? new Set([...held, ...pressed, ...tapped]) : held;
-      if (suppressed.size === 0) return all;
-      return new Set([...all].filter((action) => !suppressed.has(action)));
+      const actions = suppressed.size === 0 ? all : new Set([...all].filter((action) => !suppressed.has(action)));
+      const pointer = pointerInput();
+      const frameInput = pointer ? withPointer(actions, pointer) : actions;
+      // The right stick turns 180°/s at full lean; the mouse's movement since the last step all at once.
+      const turn = { dx: lookTurn.dx + padLook.x * 180 * FIXED_DT, dy: lookTurn.dy + padLook.y * 180 * FIXED_DT };
+      lookTurn.dx = lookTurn.dy = 0;
+      return turn.dx !== 0 || turn.dy !== 0 ? withLook(frameInput, turn) : frameInput;
     };
     if (paused) {
       for (; pendingSteps > 0 && !crash && !loading; pendingSteps--) stepOnce(input());
@@ -927,7 +1002,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
         const { images, shader } = await loadScene(next, options, scripts);
         await usePhysics(next, options);
         const renderer = await useRenderer3D(next, options, canvas.width, canvas.height);
-        const replayed = replayScene(next, frameInputs, { scripts, ...(startCarry ? { carry: startCarry } : {}) });
+        const replayed = replayScene(next, frameInputs, { scripts, view: world.view, ...(startCarry ? { carry: startCarry } : {}) });
         const soundChanged = JSON.stringify([scene.sounds, scene.music]) !== JSON.stringify([next.sounds, next.music]);
         if (scenePath === undefined) entryScene = next;
         scene = next;
@@ -965,6 +1040,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointerdown", menuPointer, { capture: true });
     window.removeEventListener("pointermove", menuPointer, { capture: true });
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) window.removeEventListener(type, onPointer);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     touch?.dispose();
   };
@@ -1016,7 +1092,7 @@ export async function captureFrames(canvas: HTMLCanvasElement, scene: SceneDef, 
     if (!view.renderer) throw new Error("A camera view only works on 3D scenes; 2D scenes always show the whole frame their camera sees.");
     view.renderer.view = options.camera;
   }
-  const world = new World(scene, { scripts, carry: options.carry });
+  const world = new World(scene, { scripts, carry: options.carry, view: { width: canvas.width, height: canvas.height } });
   const script = InputScript.parse(options.inputs ?? "");
   const wanted = new Set(options.frames);
   const last = Math.max(0, ...options.frames);

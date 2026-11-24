@@ -1,3 +1,5 @@
+import { MOTION_COMPONENTS } from "./motion-components.ts";
+
 export type FieldSpec =
   | { type: "number"; default?: number; min?: number; description: string }
   | { type: "string"; default?: string; description: string }
@@ -13,6 +15,8 @@ export type FieldSpec =
   | { type: "strings"; default?: string[]; description: string }
   /** A list of JSON objects, checked by the component's own rules (dialogue lines). */
   | { type: "list"; default?: Record<string, unknown>[]; description: string }
+  /** A path: an entity's id (a track) or a list of points [[x, y], ...]. */
+  | { type: "path"; default?: string; description: string }
   /** Degrees: a number in 2D, { "x", "y", "z" } in 3D. */
   | { type: "rotation"; default?: number; description: string }
   /** A direction: degrees in 2D, an { "x", "y", "z" } vector in 3D. */
@@ -57,7 +61,12 @@ export const COMPONENT_NAMES = [
   "shooter",
   "melee",
   "spawner",
+  "vehicle",
+  "driver",
+  "track",
   "follow",
+  "beat",
+  "flight",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -211,6 +220,17 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       stepHeight: { type: "number", min: 0, default: 0.3, description: "Ledges up to this many metres are stepped onto without jumping (stairs). 0 turns it off." },
       push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
       faceMovement: { type: "boolean", default: true, description: "Turns to face the way it walks (rotation y), so its mesh looks where it goes." },
+      look: {
+        type: "enum",
+        values: ["none", "pointer", "stick"],
+        default: "none",
+        description:
+          'First- and third-person control. "pointer": the mouse turns the view (pointer lock: click the game; touch: drag; the right stick too), up/down walk forward and back where it faces, left/right strafe. "stick": left/right turn it (keyboard and d-pad aiming; the right stick and mouse still look), up/down walk. "none": the arrow keys walk along x/z. Input scripts turn it with "look:dx,dy" (degrees right and down). Pair it with camera3d "firstPerson" or "thirdPerson".',
+      },
+      turnSpeed: { type: "number", min: 0, default: 150, description: 'look "stick": degrees per second left/right turn it.' },
+      pitchLimit: { type: "number", min: 0, default: 80, description: "How far up or down it can look, in degrees." },
+      invertY: { type: "boolean", default: false, description: "Looking: moving the mouse or stick up looks down (flight-stick style)." },
+      sensitivity: { type: "number", min: 0, default: 0.15, description: "Degrees the view turns per pixel the mouse moves (browser; input scripts give degrees)." },
     },
   },
   collectible: {
@@ -349,18 +369,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       max: { type: "number", min: 0, default: 0, description: "Most alive at once: it waits while there are this many. 0 = no limit." },
       delay: { type: "number", min: 0, default: 0, description: "Seconds before the first one." },
       area: { type: "object", default: {}, description: '{ "width", "height" } (3D: and "depth") around it to spawn anywhere in. {} = exactly at its center.' },
-      path: { type: "points", default: [], description: 'World points [[x, y], ...] what it spawns walks, in order (it gets a "follow"). [] = none.' },
-    },
-  },
-  follow: {
-    description:
-      'Walks a path: through "path" points in order, or around walls to the entity "to" (world.findPath). Tower-defense creeps, guards on a route, a train. Needs a kinematic or dynamic body (in a side view with gravity it only walks along x).',
-    requires: ["transform", "body"],
-    fields: {
-      path: { type: "points", default: [], description: "World points [[x, y], ...] (3D: [x, y, z]) to walk through, in order." },
-      to: { type: "string", default: "", description: 'Instead of a path: walk around walls to this entity (where it stands at the start), e.g. "base".' },
-      speed: { type: "number", min: 0, default: 80, description: "px/s (3D: m/s; default there 3)." },
-      end: { type: "enum", values: ["stop", "loop", "remove"], default: "stop", description: "At the end: stop there, loop back to the first point, or be removed (it got through)." },
+      path: { type: "path", default: "", description: 'What it spawns walks (it gets a "follow"): a track\'s id, or world points [[x, y], ...]. "" = none.' },
     },
   },
   item: {
@@ -569,7 +578,12 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       '3D: the camera. follow = behind and above the target (the player by default), never turning with it; orbit = circling the target; firstPerson = from the target\'s eyes, looking where it faces; fixed = from this entity\'s position toward lookAt. Without one, a follow camera watches the first character. Presentation only.',
     requires: ["transform"],
     fields: {
-      mode: { type: "enum", values: ["follow", "orbit", "firstPerson", "fixed"], default: "follow", description: "How it moves." },
+      mode: {
+        type: "enum",
+        values: ["follow", "orbit", "firstPerson", "thirdPerson", "fixed"],
+        default: "follow",
+        description: "How it moves. thirdPerson: behind the target where it faces and looks (a character with look, a flyer, a car), distance behind and height above, pulled in front of walls so they never hide the player.",
+      },
       target: { type: "string", default: "", description: "Id of the entity to watch. Empty = the first character." },
       fov: { type: "number", min: 1, default: 55, description: "Vertical field of view in degrees. 35 = telephoto, 75 = wide." },
       distance: { type: "number", min: 0, default: 9, description: "follow and orbit: how far from the target, in metres." },
@@ -619,6 +633,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       on: { type: "string", default: "", description: 'Start when this event fires (a built-in one like "checkpoint", or a name a script emits). Empty = start with the scene.' },
     },
   },
+  ...MOTION_COMPONENTS,
 };
 
 export interface Transform {
@@ -774,7 +789,9 @@ export interface Light {
 }
 
 export interface Camera3D {
-  mode: "follow" | "orbit" | "firstPerson" | "fixed";
+  mode: "follow" | "orbit" | "firstPerson" | "thirdPerson" | "fixed";
+  /** thirdPerson: where the simulation placed it this frame (walls pull it in). */
+  pose?: import("./motion3d.ts").CameraPose;
   target: string;
   fov: number;
   distance: number;
@@ -795,6 +812,11 @@ export interface Character {
   stepHeight: number;
   push: number;
   faceMovement: boolean;
+  look: "none" | "pointer" | "stick";
+  turnSpeed: number;
+  pitchLimit: number;
+  invertY: boolean;
+  sensitivity: number;
 }
 
 export interface Patrol {

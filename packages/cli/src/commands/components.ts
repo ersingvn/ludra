@@ -85,6 +85,7 @@ function typeLabel(spec: FieldSpec): string {
   if (spec.type === "number" && spec.min !== undefined) return `number ≥ ${spec.min}`;
   if (spec.type === "frames") return 'frames ("0", "1-4", "0,2")';
   if (spec.type === "points") return "points [[x, y], ...]";
+  if (spec.type === "path") return "track id | [[x, y], ...]";
   if (spec.type === "strings") return '["...", "..."]';
   if (spec.type === "list") return "[{ ... }, ...]";
   if (spec.type === "rotation") return "degrees | { x, y, z }";

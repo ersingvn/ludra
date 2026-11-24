@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { before, describe, test } from "node:test";
+import { InputScript, simulate, validateScene, World, type EntityDef, type SceneDef } from "@ludra/core";
+import { loadRapier3DPhysics, loadRapierPhysics } from "../src/index.ts";
+
+before(async () => {
+  await loadRapierPhysics();
+  await loadRapier3DPhysics();
+});
+
+const floor: EntityDef = { id: "floor", components: { transform: { x: 0, y: -0.5, z: 0 }, body: { width: 400, height: 1, depth: 400 } } };
+
+function scene3D(entities: EntityDef[], extra: Record<string, unknown> = {}): SceneDef {
+  const { scene, diagnostics } = validateScene({ world: { dimensions: 3 }, ...extra, entities: [floor, ...entities] });
+  assert.ok(scene, JSON.stringify(diagnostics.filter((d) => d.severity === "error"), null, 2));
+  return scene;
+}
+
+function run(s: SceneDef, inputs: string, seconds: number): World {
+  const w = new World(s);
+  simulate(w, InputScript.parse(inputs), Math.round(seconds * 60));
+  return w;
+}
+
+/** A run restored to `saveAt` after a detour goes on bit for bit as one that never stopped. */
+function restoresExactly(make: () => World, inputs: string, saveAt: number, total: number, detour = "left:0.5s, up:0.5s, right+action:0.5s"): void {
+  const script = InputScript.parse(inputs);
+  const hashOf = (w: World) => {
+    const h = createHash("sha256");
+    while (w.frame < total) {
+      w.step(script.at(w.frame));
+      h.update(JSON.stringify(w.snapshot()));
+    }
+    return h.update(JSON.stringify(w.events)).digest("hex");
+  };
+  const reference = make();
+  while (reference.frame < saveAt) reference.step(script.at(reference.frame));
+  const expected = hashOf(reference);
+
+  const world = make();
+  while (world.frame < saveAt) world.step(script.at(world.frame));
+  const save = world.save();
+  const other = InputScript.parse(detour);
+  for (let i = 0; i < 90; i++) world.step(other.at(i));
+  world.restore(save);
+  assert.equal(hashOf(world), expected);
+}
+
+const car3D = (id: string, x: number, z: number, extra: Record<string, unknown> = {}): EntityDef => ({
+  id,
+  components: { transform: { x, y: 0.8, z }, body: { type: "dynamic", width: 1.8, height: 0.6, depth: 4, density: 200 }, vehicle: {}, ...extra },
+});
+
+describe("3D vehicle (Rapier raycast vehicle)", () => {
+  test("gas drives it toward -z near its top speed; it stays upright on its wheels", () => {
+    const w = run(scene3D([car3D("car", 0, 0)]), "up:5s", 5);
+    const c = w.get("car")!;
+    assert.ok(c.transform.z < -80, `z ${c.transform.z}`);
+    assert.ok(Math.abs(c.transform.x) < 1e-6);
+    assert.ok(c.vehicle!.speed > 24 && c.vehicle!.speed <= 28.5, `speed ${c.vehicle!.speed}`);
+    assert.ok(Math.abs(c.transform.rotation) < 5 && Math.abs(c.transform.rotationX) < 5);
+  });
+
+  test("steering right turns it right (rotation y goes down, it heads for +x)", () => {
+    const c = run(scene3D([car3D("car", 0, 0)]), "up:2s, up+right:1s", 3).get("car")!;
+    assert.ok(c.transform.rotationY < -15, `rotationY ${c.transform.rotationY}`);
+    assert.ok(c.transform.x > 5);
+  });
+
+  test("a driver laps a 3D track", () => {
+    const s = scene3D([
+      { id: "loop", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0, 0], [0, 0, -60], [10, 0, -80], [30, 0, -88], [50, 0, -80], [60, 0, -60], [60, 0, 0], [50, 0, 20], [30, 0, 28], [10, 0, 20]], laps: 1, width: 14 } } },
+      car3D("you", -3, 4),
+      car3D("ai", 3, 4, { driver: { skill: 0.9 } }),
+    ]);
+    const w = run(s, "", 25);
+    const finish = w.events.find((e) => e.type === "finish" && e.entity === "ai");
+    assert.ok(finish, `events: ${w.events.filter((e) => e.type !== "gate").map((e) => e.type).join(",")}; ai at ${JSON.stringify(w.get("ai")!.transform)}`);
+  });
+
+  test("saved bit for bit mid-drive", () => {
+    const s = scene3D([car3D("car", 0, 0)]);
+    restoresExactly(() => new World(s), "up:2s, up+right:1s, up+action+left:1s, down:1s", 100, 330);
+  });
+});
+
+describe("2D race on every engine", () => {
+  test("the racing fixture under Rapier 2D: drivers lap, and it is saved bit for bit", () => {
+    const raw = JSON.parse(readFileSync(new URL("../../core/test/fixtures/racing.scene.json", import.meta.url), "utf8")) as { world: Record<string, unknown> };
+    raw.world.physics = "rapier";
+    const { scene } = validateScene(raw);
+    assert.ok(scene);
+    const w = run(scene, "", 30);
+    assert.ok(w.events.some((e) => e.type === "lap"), "a driver laps under rapier");
+    restoresExactly(() => new World(scene), "up:2s, up+right:0.5s, up+action+right:0.8s, up:2s", 120, 500);
+  });
+});
+
+const hero = (character: Record<string, unknown>): EntityDef => ({
+  id: "hero",
+  components: { transform: { x: 0, y: 1, z: 0 }, body: { type: "dynamic", width: 0.6, height: 1.8, shape: "capsule" }, character: { speed: 5, ...character } },
+});
+
+describe("look: first and third person", () => {
+  test('pointer look: "look:90,0" turns it right; up walks where it faces; left/right strafe', () => {
+    const turned = run(scene3D([hero({ look: "pointer" })]), "look:90,0, up:1s", 1.5).get("hero")!;
+    assert.ok(Math.abs(turned.transform.rotationY + 90) < 1e-9, `rotationY ${turned.transform.rotationY}`);
+    assert.ok(turned.transform.x > 4 && Math.abs(turned.transform.z) < 0.01, `at ${turned.transform.x}, ${turned.transform.z}`);
+    const strafe = run(scene3D([hero({ look: "pointer" })]), "right:1s", 1.2).get("hero")!;
+    assert.ok(strafe.transform.x > 4 && strafe.transform.rotationY === 0);
+  });
+
+  test("look over time, and pitch kept within pitchLimit", () => {
+    const w = new World(scene3D([hero({ look: "pointer", pitchLimit: 60 })]));
+    simulate(w, InputScript.parse("look:-45,0:0.5s, look:0,-200:0.5s"), 60);
+    const h = w.get("hero")!;
+    assert.ok(Math.abs(h.transform.rotationY - 45) < 1e-9);
+    assert.equal(h.character!.pitch, 60);
+  });
+
+  test('stick look: left/right turn it at turnSpeed; up walks forward', () => {
+    const h = run(scene3D([hero({ look: "stick", turnSpeed: 90 })]), "right:1s", 1).get("hero")!;
+    assert.ok(Math.abs(h.transform.rotationY + 90) < 1e-6, `rotationY ${h.transform.rotationY}`);
+    assert.ok(Math.abs(h.transform.x) < 0.05);
+  });
+
+  test("thirdPerson camera sits behind where it faces, and a wall behind pulls it in", () => {
+    const camera: EntityDef = { id: "cam", components: { transform: { x: 0, y: 0, z: 0 }, camera3d: { mode: "thirdPerson", distance: 6, height: 2 } } };
+    const open = run(scene3D([hero({ look: "pointer" }), camera]), "wait:0.2s", 0.2).get("cam")!.camera3d!.pose!;
+    assert.ok(open.z > 5.5 && Math.abs(open.x) < 1e-6, `pose ${JSON.stringify(open)}`);
+    const wall: EntityDef = { id: "wall", components: { transform: { x: 0, y: 2, z: 3 }, body: { width: 10, height: 6, depth: 0.5 } } };
+    const blocked = run(scene3D([hero({ look: "pointer" }), camera, wall]), "wait:0.2s", 0.2).get("cam")!.camera3d!.pose!;
+    assert.ok(blocked.z < 2.75 && blocked.z > 0, `pose ${JSON.stringify(blocked)}`);
+    const turned = run(scene3D([hero({ look: "pointer" }), camera]), "look:90,0", 0.2).get("cam")!.camera3d!.pose!;
+    assert.ok(turned.x < -5.5, `facing +x, the camera is at -x: ${JSON.stringify(turned)}`);
+  });
+
+  test("saved bit for bit while looking and walking", () => {
+    const s = scene3D([hero({ look: "pointer" }), { id: "cam", components: { transform: { x: 0, y: 0, z: 0 }, camera3d: { mode: "thirdPerson" } } }]);
+    restoresExactly(() => new World(s), "up+look:120,10:2s, left:1s, look:-30,-20:0.5s, down:1s", 90, 300);
+  });
+});
+
+describe("flight", () => {
+  const plane = (flight: Record<string, unknown> = {}): EntityDef => ({
+    id: "plane",
+    components: { transform: { x: 0, y: 30, z: 0 }, body: { type: "dynamic", width: 2, height: 0.6, depth: 3 }, flight },
+  });
+
+  test("a plane cruises forward (-z) at its speed without falling", () => {
+    const p = run(scene3D([plane()]), "", 2).get("plane")!;
+    assert.ok(Math.abs(p.transform.y - 30) < 0.01, `y ${p.transform.y}`);
+    assert.ok(p.transform.z < -38 && p.transform.z > -42, `z ${p.transform.z}`);
+  });
+
+  test("up pitches the nose up and it climbs, slowing; banking right turns it right", () => {
+    const climb = run(scene3D([plane()]), "up:0.5s, wait:1s", 1.5).get("plane")!;
+    assert.ok(climb.transform.rotationX > 20 && climb.transform.y > 35, `pitch ${climb.transform.rotationX} y ${climb.transform.y}`);
+    assert.ok(climb.flight!.now < 20);
+    const bank = run(scene3D([plane()]), "right:0.6s, wait:1s", 1.6).get("plane")!;
+    assert.ok(bank.transform.rotationY < -10, `yaw ${bank.transform.rotationY}`);
+  });
+
+  test("flying into a wall crashes: it dies and starts again", () => {
+    const wall: EntityDef = { id: "wall", components: { transform: { x: 0, y: 30, z: -30 }, body: { width: 40, height: 40, depth: 2 } } };
+    const w = run(scene3D([plane(), wall]), "", 3);
+    assert.ok(w.events.some((e) => e.type === "die" && e.cause === "crash"));
+  });
+
+  test("ship mode turns flat; mouse look steers; saved bit for bit", () => {
+    const ship = run(scene3D([plane({ mode: "ship" })]), "right:1s", 1).get("plane")!;
+    assert.ok(Math.abs(ship.transform.rotationY + 60) < 1e-3, `yaw ${ship.transform.rotationY}`);
+    const s = scene3D([plane()]);
+    restoresExactly(() => new World(s), "up:0.5s, right+jump:1s, look:20,-10:0.5s, action:1s", 60, 240);
+  });
+});
+
+describe("follow in 3D", () => {
+  test("walks points on the ground at 3 m/s by default, facing where it goes; saved bit for bit", () => {
+    const s = scene3D([{ id: "creep", components: { transform: { x: 0, y: 0.5, z: 0 }, body: { type: "kinematic", width: 0.8, height: 1 }, follow: { path: [[0, 0.5, 0], [6, 0.5, 0], [6, 0.5, -6]] } } }]);
+    const c = run(s, "", 1).get("creep")!;
+    assert.ok(Math.abs(c.transform.x - 3) < 1e-6, `x ${c.transform.x}`);
+    assert.ok(Math.abs(c.transform.rotationY + 90) < 1e-6, `facing +x: ${c.transform.rotationY}`);
+    restoresExactly(() => new World(s), "", 60, 300);
+  });
+});

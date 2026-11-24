@@ -18,7 +18,7 @@ export interface Spawner {
   max: number;
   delay: number;
   area: { width?: number; height?: number; depth?: number };
-  path: number[][];
+  path: string | number[][];
 }
 
 export interface SpawnerState extends Spawner {
@@ -27,21 +27,6 @@ export interface SpawnerState extends Spawner {
   spawned: number;
   /** Ids it made that are still alive. */
   alive: string[];
-}
-
-export interface Follow {
-  path: number[][];
-  to: string;
-  speed: number;
-  end: "stop" | "loop" | "remove";
-}
-
-export interface FollowState extends Follow {
-  /** The point it walks to next. */
-  index: number;
-  /** The way, once known (`to` is looked up on its first frame). */
-  points: { x: number; y: number; z: number }[];
-  started: boolean;
 }
 
 /** One group a wave spawns. */
@@ -61,8 +46,8 @@ export interface WaveSpawn {
   z?: number;
   /** Anywhere in this box around that point. */
   area?: { width?: number; height?: number; depth?: number };
-  /** Points what it spawns walks through (it gets a `follow`). */
-  path?: number[][];
+  /** What it spawns walks (it gets a `follow`): a track's id, or points. */
+  path?: string | number[][];
 }
 
 /** A wave in the scene's `waves` list. */
@@ -89,17 +74,11 @@ export interface WavesState {
   active: { wave: number; groups: { left: number; timer: number }[]; alive: string[] }[];
 }
 
-/** Sets up an entity's spawner and follow from its definition. */
+/** Sets up an entity's spawner from its definition. */
 export function createSpawn(entity: Entity, c: Record<string, Record<string, unknown> | undefined>, dimensions: 2 | 3): void {
   if (c.spawner) {
     const s = resolveComponent<Spawner>("spawner", c.spawner);
-    entity.spawner = { ...s, area: { ...s.area }, path: s.path.map((p) => [...p]), timer: frames(s.delay), spawned: 0, alive: [] };
-  }
-  if (c.follow) {
-    const f = resolveComponent<Follow>("follow", c.follow);
-    if (dimensions === 3 && c.follow.speed === undefined) f.speed = 3;
-    const t = entity.transform;
-    entity.follow = { ...f, path: f.path.map((p) => [...p]), index: 0, points: f.path.map((p) => ({ x: p[0] ?? t.x, y: p[1] ?? t.y, z: dimensions === 3 ? (p[2] ?? t.z) : 0 })), started: false };
+    entity.spawner = { ...s, area: { ...s.area }, path: typeof s.path === "string" ? s.path : s.path.map((p) => [...p]), timer: frames(s.delay), spawned: 0, alive: [] };
   }
 }
 
@@ -120,25 +99,25 @@ function gone(host: CombatHost, id: string): boolean {
 }
 
 /** One spawn: at `base`, anywhere in `area` around it, walking `path` if there is one. */
-function spawnOne(host: CombatHost, owner: string, tag: string, prefab: string, base: { x: number; y: number; z: number }, area: WaveSpawn["area"], path: number[][] | undefined): Entity {
+function spawnOne(host: CombatHost, owner: string, tag: string, prefab: string, base: { x: number; y: number; z: number }, area: WaveSpawn["area"], path: string | number[][] | undefined): Entity {
   const three = host.dimensions === 3;
   const spread = (size: number | undefined) => (size && size > 0 ? (host.random() - 0.5) * size : 0);
   const x = base.x + spread(area?.width);
   const y = base.y + spread(area?.height);
   const z = three ? base.z + spread(area?.depth) : 0;
   const components: Record<string, Record<string, unknown>> = { transform: { x, y, ...(three ? { z } : {}) } };
+  // The one "follow" (track.ts) walks a track's points or its own.
   if (path && path.length > 0) components.follow = { path };
   const e = host.spawn(prefab, components, tag);
   host.emit({ type: "spawn", entity: e.id, spawner: owner, prefab, x, y, ...(three ? { z } : {}) });
   return e;
 }
 
-/** Spawners make their prefabs; followers walk. Before physics. */
+/** Spawners make their prefabs. Before physics. (What they spawn walks with "follow", in track.ts.) */
 export function spawnBeforePhysics(host: CombatHost): void {
   for (const e of [...host.entities]) {
     if (e.removed) continue;
     if (e.spawner) updateSpawner(host, e, e.spawner);
-    if (e.follow) updateFollow(host, e, e.follow);
   }
 }
 
@@ -151,49 +130,6 @@ function updateSpawner(host: CombatHost, e: Entity, s: SpawnerState): void {
   s.alive.push(made.id);
   s.spawned++;
   s.timer = frames(s.every, 1);
-}
-
-function updateFollow(host: CombatHost, e: Entity, f: FollowState): void {
-  const b = e.body;
-  if (!b || b.type === "static" || knocked(e)) return;
-  const t = e.transform;
-  if (!f.started) {
-    f.started = true;
-    if (f.to !== "") {
-      const target = host.entities.find((x) => x.id === f.to);
-      const way = target ? host.findPath(t, target.transform, Math.max(b.width, b.height)) : undefined;
-      f.points = (way ?? []).map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 }));
-    }
-  }
-  const three = host.dimensions === 3;
-  // Gravity pulls a dynamic body: it walks along the ground and falls on its own.
-  const level = b.type === "dynamic" && host.gravity > 0;
-  const next = f.points[f.index];
-  if (!next) {
-    if (f.end === "remove" && f.points.length > 0) host.remove(e);
-    b.vx = 0;
-    if (!level) b.vy = 0;
-    b.vz = 0;
-    return;
-  }
-  const dx = next.x - t.x;
-  const dy = level ? 0 : next.y - t.y;
-  const dz = three ? next.z - t.z : 0;
-  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  const step = f.speed / FPS;
-  let speed = f.speed;
-  if (distance <= step + 1e-9) {
-    // Lands on the point this frame, then heads for the next one.
-    speed = distance * FPS;
-    f.index++;
-    if (f.index >= f.points.length && f.end === "loop") f.index = 0;
-  }
-  const scale = distance > 0 ? speed / distance : 0;
-  b.vx = dx * scale;
-  if (!level) b.vy = dy * scale;
-  b.vz = dz * scale;
-  // Faces where it walks, like a hunter.
-  if (three && distance > 0 && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
 }
 
 /** Starts waves when their time comes, spawns their groups, and clears them. Before physics. */
@@ -254,19 +190,7 @@ export function validateSpawnEntity(components: Record<string, unknown>, path: s
       error("E_UNKNOWN_PREFAB", `${path}.components.spawner.prefab`, `The spawner on entity ${label} makes "${name}", which isn't a prefab.`, `Create prefabs/${name}.prefab.json (or the scene's "prefabs").`);
     }
     if (spawner.area !== undefined) checkArea(spawner.area, `${path}.components.spawner.area`, label, error);
-    if (Array.isArray(spawner.path) && spawner.path.length > 0 && typeof name === "string") checkWalker(name, prefabDefs, `${path}.components.spawner.path`, `The spawner on entity ${label}`, error);
-  }
-  const follow = isObject(c.follow) ? c.follow : undefined;
-  if (follow) {
-    const body = isObject(c.body) ? c.body : undefined;
-    if (body && (body.type ?? "static") === "static") {
-      error("E_FOLLOW_NEEDS_MOVING_BODY", `${path}.components.body.type`, `Entity ${label} has "follow" but a static body, so it can't walk.`, 'Use "type": "kinematic" (it glides along the path) or "dynamic" (it bumps into things).');
-    }
-    const hasPath = Array.isArray(follow.path) && follow.path.length > 0;
-    const hasTo = typeof follow.to === "string" && follow.to !== "";
-    if (!hasPath && !hasTo && !path.startsWith("prefabs")) {
-      warn("W_FOLLOW_NOWHERE", `${path}.components.follow`, `Entity ${label} has "follow" with no "path" and no "to", so it stands still.`, 'Give it "path": [[x, y], ...] or "to": "<entity id>". (A spawner\'s or a wave\'s "path" gives one to what it spawns.)');
-    }
+    if (((Array.isArray(spawner.path) && spawner.path.length > 0) || (typeof spawner.path === "string" && spawner.path !== "")) && typeof name === "string") checkWalker(name, prefabDefs, `${path}.components.spawner.path`, `The spawner on entity ${label}`, error);
   }
 }
 
@@ -330,9 +254,12 @@ export function validateWaves(waves: unknown, prefabs: ReadonlySet<string>, pref
       }
       if (group.area !== undefined) checkArea(group.area, `${g}.area`, `wave ${i + 1}`, error);
       if (group.path !== undefined) {
-        if (!Array.isArray(group.path) || !group.path.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))) {
-          error("E_INVALID_FIELD", `${g}.path`, `path must be a list of [x, y] points, got ${JSON.stringify(group.path)}.`);
-        } else if (typeof group.prefab === "string" && group.path.length > 0) checkWalker(group.prefab, prefabDefs, `${g}.path`, `Wave ${i + 1}`, error);
+        const track = typeof group.path === "string" && group.path !== "";
+        if (!track && (!Array.isArray(group.path) || !group.path.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n))))) {
+          error("E_INVALID_FIELD", `${g}.path`, `path must be a track's id or a list of [x, y] points, got ${JSON.stringify(group.path)}.`);
+        } else if (track && !ids.has(group.path as string)) {
+          error("E_FOLLOW_PATH", `${g}.path`, `Wave ${i + 1} sends "${group.prefab}" along "${group.path}", which isn't an entity in this scene.`, 'Name a "track" entity (one with "laps": 0 is a plain path), or give points [[x, y], ...].');
+        } else if (typeof group.prefab === "string" && (track || (group.path as unknown[]).length > 0)) checkWalker(group.prefab, prefabDefs, `${g}.path`, `Wave ${i + 1}`, error);
       }
     });
   });
@@ -352,7 +279,7 @@ export const WAVES_REFERENCE = `"waves" (scene level) sends enemies in waves: an
 A wave:
   spawn   the groups it sends: [{ prefab, count = 1, every = 0.5 s (0 = all at once), delay = 0 s,
           from (an entity's position) or x, y (3D: z), area { width, height, depth } to scatter in
-          (by the world's seed), path [[x, y], ...] they walk (they get a "follow") }]
+          (by the world's seed), path they walk: a track's id or [[x, y], ...] (they get a "follow") }]
   delay   seconds after the wave before it is cleared (default 2; the first wave starts at once)
   at      or: seconds into the scene (overlapping waves are fine)
   win     clearing it wins the level

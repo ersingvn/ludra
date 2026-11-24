@@ -1,0 +1,46 @@
+{
+  "name": "Ring road",
+  "world": { "width": 1600, "height": 1000, "gravity": 0, "background": "#2f6b3a" },
+  "entities": [
+    {
+      "id": "ring",
+      "components": {
+        "transform": { "x": 0, "y": 0 },
+        "track": {
+          "points": [[800, 160], [1200, 160], [1400, 300], [1400, 700], [1200, 840], [400, 840], [200, 700], [200, 300], [400, 160]],
+          "laps": 2,
+          "width": 180
+        }
+      }
+    },
+    {
+      "id": "player",
+      "components": {
+        "transform": { "x": 720, "y": 130 },
+        "body": { "type": "dynamic", "width": 28, "height": 28 },
+        "sprite": { "color": "#e8493f", "width": 40, "height": 22 },
+        "vehicle": {}
+      }
+    },
+    {
+      "id": "rival",
+      "components": {
+        "transform": { "x": 720, "y": 190 },
+        "body": { "type": "dynamic", "width": 28, "height": 28 },
+        "sprite": { "color": "#3f7fe8", "width": 40, "height": 22 },
+        "vehicle": {},
+        "driver": { "skill": 0.9 }
+      }
+    },
+    {
+      "id": "rookie",
+      "components": {
+        "transform": { "x": 660, "y": 160 },
+        "body": { "type": "dynamic", "width": 28, "height": 28 },
+        "sprite": { "color": "#e8c93f", "width": 40, "height": 22 },
+        "vehicle": {},
+        "driver": { "skill": 0.6, "rubberBand": 0 }
+      }
+    }
+  ]
+}

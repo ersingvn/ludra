@@ -71,9 +71,15 @@ import {
   type ProjectileState,
   type ShooterState,
 } from "./combat.ts";
-import { copyWaves, createSpawn, createWaves, currentWave, spawnBeforePhysics, updateWaves, type FollowState, type SpawnerState, type WaveDef, type WavesState } from "./spawn.ts";
+import { copyWaves, createSpawn, createWaves, currentWave, spawnBeforePhysics, updateWaves, type SpawnerState, type WaveDef, type WavesState } from "./spawn.ts";
+import { crashed, fly, lookAndWalk, newFlightState, thirdPersonPose, type Flight, type FlightState } from "./motion3d.ts";
+import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type BeatEvent } from "./beat.ts";
+import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
+import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
-import type { CameraZone } from "./camera.ts";
+import { cameraGoal, type CameraZone } from "./camera.ts";
+import { pointerOf, type PointerInput } from "./input.ts";
+import { pointerTarget } from "./ui.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
 import { at, feet, type PhysicsEngine, type PhysicsHost } from "./physics.ts";
 import { FIXED_DT } from "./time.ts";
@@ -117,6 +123,8 @@ export interface ChaseState extends Chase {
 }
 
 export interface CharacterState extends Character {
+  /** Degrees it looks up (+) or down (-), with `look`. Its turn is rotation y. */
+  pitch: number;
   coyoteTimer: number;
   jumping: boolean;
   bufferTimer: number;
@@ -177,7 +185,17 @@ export interface Entity {
   facing?: Facing;
   /** Spawning (spawn.ts). */
   spawner?: SpawnerState;
+  /** A car: the player's, or a driver's (v1.0 motion). */
+  vehicle?: VehicleState;
+  driver?: Driver;
+  /** A race track or a path, with its racers' progress. */
+  track?: TrackState;
+  /** Walking along a track's points. */
   follow?: FollowState;
+  /** The scene's beat clock and rhythm chart. */
+  beat?: BeatState;
+  /** A plane or a ship the player flies. */
+  flight?: FlightState;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -215,6 +233,20 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "choose"; entity: string; line: number; choice: number; text: string }
   /** A conversation ended. */
   | { type: "endtalk"; entity: string }
+  /** A racer passed a track's gate (`gate` is its point index). */
+  | { type: "gate"; entity: string; track: string; gate: number }
+  /** A racer finished a lap: `lap` laps done, `lapTime` in seconds, `best` when it is its fastest. */
+  | { type: "lap"; entity: string; track: string; lap: number; lapTime: number; best: boolean }
+  /** A racer finished the race in `place`, `raceTime` seconds in all. */
+  | { type: "finish"; entity: string; track: string; place: number; raceTime: number }
+  /** A vehicle boosted: "boost" (jump) or "drift" (a long drift's mini-turbo). */
+  | { type: "boost"; entity: string; kind: "boost" | "drift" }
+  /** A follower reached the end of its path. */
+  | { type: "arrive"; entity: string; path: string }
+  /** A new whole beat of the scene's beat clock (`beat` is its number from 0). */
+  | { type: "beat"; entity: string; beat: number }
+  /** A chart note was judged: `judge` perfect, good or miss; `offset` seconds late (negative: early); `note` its index. */
+  | { type: "note"; entity: string; lane: string; judge: "perfect" | "good" | "miss"; offset: number; note: number }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
   /** hit, dead, shoot, swing, spawn, wave, waveclear: see combat.ts. */
@@ -254,6 +286,26 @@ export interface WorldOptions {
   progress?: { exists: boolean; scene?: string };
   /** Start every player at this checkpoint (an entity id), as if it had just been reached: Continue does this. */
   checkpoint?: string;
+  /** The canvas size in px, to turn screen points into world points (the pointer, `ui`). Defaults to 960 x 540. */
+  view?: { width: number; height: number };
+}
+
+/** The pointer (mouse, touch or pen) as the simulation sees it this frame. See `World.pointer`. */
+export interface PointerState {
+  /** Where it is in the world (px). */
+  x: number;
+  y: number;
+  /** Where it is on the screen (canvas px, as `ui` is laid out). */
+  sx: number;
+  sy: number;
+  down: boolean;
+  /** Went down / up this frame. */
+  pressed: boolean;
+  released: boolean;
+  /** The id of the entity under it: a `ui` element first, then a `clickable`, then the smallest thing there. */
+  over: string | undefined;
+  /** False until a host or input script has said where the pointer is. */
+  present: boolean;
 }
 
 export interface WorldSnapshot {
@@ -274,6 +326,12 @@ export interface WorldSnapshot {
   alive?: Record<string, number>;
   /** The wave under way (from 1; 0 before the first), when the scene has waves. */
   wave?: number;
+  /** The race on the scene's track, when there is one: each racer's lap, place and best lap. */
+  race?: Record<string, { lap: number; place: number; best: number; finished: boolean }>;
+  /** The rhythm chart's tally, when the scene has a beat with notes. */
+  notes?: { perfect: number; good: number; miss: number; combo: number; maxCombo: number; hit: number; total: number };
+  /** Where the pointer is, once there is one. */
+  pointer?: { x: number; y: number; down: boolean; over?: string };
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -338,6 +396,8 @@ export interface WorldSave {
     conversation: Conversation | undefined;
     lockTouching: string[];
     waves: WavesState | undefined;
+    pointer: PointerState;
+    pointerInput: PointerInput | undefined;
   };
 }
 
@@ -419,6 +479,12 @@ export class World {
   private conversation: Conversation | undefined;
   /** player>lock pairs touching last frame, so "locked" fires once per touch. */
   private lockTouching = new Set<string>();
+  /** The canvas size, for screen points. */
+  readonly view: { width: number; height: number };
+  /** The pointer this frame. Read-only outside the world: hosts move it through the input they step on. */
+  readonly pointer: PointerState = { x: 0, y: 0, sx: 0, sy: 0, down: false, pressed: false, released: false, over: undefined, present: false };
+  /** The pointer as the input last gave it, so a point given on the screen stays there as the camera moves. */
+  private pointerInput: PointerInput | undefined;
   private readonly prefabs: Record<string, { components: Record<string, Record<string, unknown>> }>;
   private readonly reached = new Set<string>();
   /** Moves bodies; gameplay below only talks to it through velocities, grounded and overlaps. */
@@ -447,6 +513,8 @@ export class World {
   private combat: CombatHost | undefined;
   /** Prefabs combat has spawned, already checked: a bullet hell spawns hundreds a second. Not game state. */
   private readonly checkedPrefabs = new Map<string, Record<string, Record<string, unknown>>>();
+  /** The tempo of the scene's generated music, for a beat that follows it. */
+  private musicTempo: number | undefined;
 
   constructor(scene: SceneDef, options: WorldOptions = {}) {
     this.dimensions = scene.world?.dimensions ?? 2;
@@ -456,6 +524,7 @@ export class World {
     this.gravity = scene.world?.gravity ?? (this.dimensions === 3 ? DEFAULT_GRAVITY_3D : DEFAULT_GRAVITY);
     this.background = scene.world?.background ?? "#1d2333";
     this.seed = scene.world?.seed ?? 1;
+    this.view = options.view ?? { width: 960, height: 540 };
     this.scripts = options.scripts;
     this.prefabs = scene.prefabs ?? {};
     this.score = options.carry?.score ?? 0;
@@ -478,6 +547,7 @@ export class World {
     };
     this.waveDefs = scene.waves ?? [];
     this.waves = createWaves(scene.waves);
+    this.musicTempo = typeof scene.music === "object" && scene.music !== null && scene.music.src === undefined ? (scene.music.tempo ?? 110) : undefined;
     this.entities = [];
     for (const def of scene.entities) this.entities.push(this.createEntity(def));
     if (options.checkpoint !== undefined) this.startAtCheckpoint(options.checkpoint);
@@ -530,24 +600,39 @@ export class World {
     let pressed: ReadonlySet<Action> = new Set([...input].filter((action) => !this.previousInput.has(action)));
     this.previousInput = new Set(input);
     this.frame++;
+    this.updatePointer(input);
     if (this.over) return;
 
     // While talking the player stands still: the keys are the conversation's.
     if (this.updateDialogue(pressed)) input = pressed = NO_INPUT;
     this.updatePlatformers(input, pressed);
     this.updateCharacters(input, pressed);
+    this.updateFlight(input);
     this.updateTopdown(input);
+    this.updateVehicles(input, pressed);
+    this.updateBeats(pressed);
+    if (this.over) return;
     this.updateScripts(input, pressed);
     if (this.over) return;
     this.updateCombat();
     if (this.over) return;
     this.updatePatrols();
     this.updateChases();
+    updateFollowers({
+      entities: this.entities,
+      dimensions: this.dimensions,
+      gravity: this.gravity,
+      emit: (event) => this.emit(event),
+      remove: (e) => this.remove(e),
+      findPath: (from, to) => this.walkerPath(from, to),
+    });
     this.updateTweens();
     this.physics.step(this.physicsHost);
+    this.updateCameras();
     this.updateTouches();
     if (this.over) return;
     combatAfterPhysics(this.combatHost());
+    this.updateRace();
     if (this.over) return;
     this.updateCollectibles();
     this.updateItems();
@@ -593,6 +678,9 @@ export class World {
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
       ...(alive ? { alive } : {}),
       ...(this.waves ? { wave: currentWave(this.waves) } : {}),
+      ...raceSnapshot(this.entities, this.frame),
+      ...notesSnapshot(this.entities),
+      ...(this.pointer.present ? { pointer: { x: this.pointer.x, y: this.pointer.y, down: this.pointer.down, ...(this.pointer.over ? { over: this.pointer.over } : {}) } } : {}),
       entities,
     };
   }
@@ -637,6 +725,8 @@ export class World {
         conversation: this.conversation ? { ...this.conversation } : undefined,
         lockTouching: [...this.lockTouching],
         waves: copyWaves(this.waves),
+        pointer: { ...this.pointer },
+        pointerInput: this.pointerInput ? { ...this.pointerInput } : undefined,
       },
     };
   }
@@ -673,6 +763,34 @@ export class World {
     this.conversation = s.conversation ? { ...s.conversation } : undefined;
     this.lockTouching = new Set(s.lockTouching);
     this.waves = copyWaves(s.waves);
+    Object.assign(this.pointer, s.pointer);
+    this.pointerInput = s.pointerInput ? { ...s.pointerInput } : undefined;
+  }
+
+  /** The camera's view as the simulation knows it: where the screen's top-left is in the world, and the zoom. */
+  screenView(): { x: number; y: number; zoom: number } {
+    if (this.dimensions === 3) return { x: 0, y: 0, zoom: 1 };
+    return cameraGoal(this.entities, this, this.view).view;
+  }
+
+  /** Moves the pointer to what this frame's input says (or keeps it where it was), and finds what's under it. */
+  private updatePointer(input: ReadonlySet<Action>): void {
+    const given = pointerOf(input);
+    const p = this.pointer;
+    const wasDown = p.down;
+    if (given) this.pointerInput = { ...given };
+    const g = this.pointerInput;
+    if (!g) return;
+    p.present = true;
+    const view = this.screenView();
+    p.x = g.x ?? view.x + (g.sx ?? 0) / view.zoom;
+    p.y = g.y ?? view.y + (g.sy ?? 0) / view.zoom;
+    p.sx = g.sx ?? (p.x - view.x) * view.zoom;
+    p.sy = g.sy ?? (p.y - view.y) * view.zoom;
+    p.down = g.down;
+    p.pressed = p.down && !wasDown;
+    p.released = !p.down && wasDown;
+    p.over = this.dimensions === 3 ? undefined : pointerTarget(this.entities, p)?.id;
   }
 
   private emit(event: EventPayload): void {
@@ -700,6 +818,22 @@ export class World {
       // A walker stays upright: a capsule that tips over has its feet in the floor and can't find a way.
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
+    }
+    if (entity.follow && this.dimensions === 3 && (def.components.follow as Record<string, unknown>).speed === undefined) entity.follow.speed = 3;
+    if (entity.flight && entity.body) {
+      // Its speed and turns are the flight's own; physics only stops it on what it hits.
+      entity.body.gravityScale = 0;
+      entity.body.fixedRotation = true;
+    }
+    if (def.components.beat) entity.beat = newBeatState(resolveComponent<Beat>("beat", def.components.beat), this.musicTempo);
+    if (entity.vehicle) {
+      const given = (def.components.vehicle ?? {}) as Record<string, unknown>;
+      if (this.dimensions === 3) for (const [key, value] of Object.entries(VEHICLE_3D)) if (given[key] === undefined) (entity.vehicle as unknown as Record<string, unknown>)[key] = value;
+      // Seen from above there is no gravity, and a car turns by its steering, not by bumps.
+      if (entity.body && this.dimensions === 2) {
+        entity.body.gravityScale = 0;
+        entity.body.fixedRotation = true;
+      }
     }
     const component = def.components.script;
     if (component) {
@@ -1047,6 +1181,17 @@ export class World {
       get talking() {
         return world.talking;
       },
+      get race() {
+        return raceView(world.entities, world.frame);
+      },
+      get beat() {
+        return beatView(world.entities, world.frame);
+      },
+      get pointer() {
+        const p = world.pointer;
+        const over = p.over === undefined ? undefined : world.get(p.over);
+        return { x: p.x, y: p.y, screenX: p.sx, screenY: p.sy, down: p.down, pressed: p.pressed, released: p.released, over: over ? world.handle(over) : undefined, present: p.present };
+      },
       get: (id) => {
         const e = world.get(id);
         return e ? world.handle(e) : undefined;
@@ -1355,11 +1500,8 @@ export class World {
       random: () => world.random(),
       findPath: (from, to, size) =>
         world.dimensions === 3 ? world.findPath3D(from, to, size, 1.8, defaultCell(size, true)) : findPath(world.navGrid(defaultCell(size, false), size / 2), from, to),
-      pointer: () => {
-        // Part B's pointer input; until a game has it, aim "pointer" falls back to facing.
-        const p = (world as unknown as { pointer?: { x?: unknown; y?: unknown; z?: unknown } }).pointer;
-        return p && typeof p.x === "number" && typeof p.y === "number" ? { x: p.x, y: p.y, ...(typeof p.z === "number" ? { z: p.z } : {}) } : undefined;
-      },
+      // Where the pointer is, once the input has given one (part B); until then aim "pointer" falls back to facing.
+      pointer: () => (world.pointer.present && world.dimensions === 2 ? { x: world.pointer.x, y: world.pointer.y } : undefined),
       addScore: (points) => {
         world.score += points;
       },
@@ -1457,9 +1599,15 @@ export class World {
       const length = Math.sqrt(dx * dx + dz * dz) || 1;
       b.vx = (dx / length) * c.speed;
       b.vz = (dz / length) * c.speed;
+      // First and third person: walk where it faces, turned by the look input.
+      const walk = lookAndWalk(e, c, held);
+      if (walk) {
+        b.vx = walk.x * c.speed;
+        b.vz = walk.z * c.speed;
+      }
       // Facing -z is a turn of 0; walking right (+x) is -90 (turning right is clockwise from above).
       // dmath: the same bits on every machine, so the facing angle is part of the golden hash safely.
-      if (c.faceMovement && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
+      if (c.faceMovement && !walk && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
 
       if (b.grounded) c.coyoteTimer = c.coyoteTime + EPSILON;
       if (pressed.has("jump")) c.bufferTimer = c.jumpBuffer + EPSILON;
@@ -1483,6 +1631,83 @@ export class World {
   /** Entities the player controls: platformers and topdown movers. */
   private players(): Entity[] {
     return this.entities.filter(isPlayer);
+  }
+
+  /** Cars: the player's from the keys, drivers' from the track. Nobody moves during a race's countdown. */
+  private updateVehicles(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
+    const race = this.entities.find((e) => e.track && e.track.laps > 0);
+    const waiting = !!race && this.frame <= Math.round(race.track!.countdown * 60);
+    const player = this.entities.find(isPlayer);
+    const emit = (event: VehicleEvent) => this.emit(event);
+    for (const e of this.entities) {
+      if (!e.vehicle || !e.body || e.removed) continue;
+      const track = (e.driver?.track ? this.get(e.driver.track) : undefined) ?? race ?? this.entities.find((x) => x.track);
+      let control = NO_CONTROL;
+      if (!waiting) {
+        if (e.driver) control = track?.track && track.track.points.length >= 2 ? driverControl(e, track, player, this.frame, this.dimensions === 3) : NO_CONTROL;
+        else control = keyControl(e.vehicle, held, pressed);
+      }
+      if (this.dimensions === 3) steerVehicle3D(e, control, track, emit);
+      else driveVehicle2D(e, control, track, emit);
+    }
+  }
+
+  /** A way for an entity's body around the walls to another entity, as a hunter finds it. */
+  private walkerPath(from: Entity, to: Entity): { x: number; y: number; z?: number }[] | undefined {
+    const b = from.body;
+    if (this.dimensions === 3) {
+      const size = b ? Math.max(b.width, b.depth > 0 ? b.depth : b.width) : 0.8;
+      return this.findPath3D(from.transform, to.transform, size, b?.height ?? 1.8, defaultCell(size, true));
+    }
+    const size = b ? Math.max(b.width, b.height) : 24;
+    return findPath(this.navGrid(defaultCell(size, false), size / 2), from.transform, to.transform);
+  }
+
+  /** Planes and ships: the keys and the look input fly them. */
+  private updateFlight(input: ReadonlySet<Action>): void {
+    for (const e of this.entities) if (e.flight && e.body && !e.removed) fly(e, input, this.gravity);
+  }
+
+  /** After physics: third-person cameras find their place (walls pull them in); flyers that hit something crash. */
+  private updateCameras(): void {
+    for (const e of this.entities) {
+      if (e.flight && e.body && !e.removed && isPlayer(e) && crashed(e)) this.kill(e, "crash");
+    }
+    for (const camera of this.entities) {
+      const spec = camera.camera3d;
+      if (!spec || spec.mode !== "thirdPerson" || this.dimensions !== 3) continue;
+      const target = (spec.target ? this.get(spec.target) : undefined) ?? this.entities.find(isPlayer);
+      spec.pose = target ? thirdPersonPose(camera, target, this.physics, this.physicsHost) : undefined;
+    }
+  }
+
+  /** The beat clock and chart judging; a chart with "clear" wins or loses the scene at its end. */
+  private updateBeats(pressed: ReadonlySet<Action>): void {
+    for (const e of this.entities) {
+      if (!e.beat || e.removed) continue;
+      const end = updateBeat(e, this.frame, pressed, (event: BeatEvent) => this.emit(event));
+      if (end === "clear" && !this.won) {
+        this.won = true;
+        this.emit({ type: "win", entity: e.id, goal: e.id, ...this.at(e) });
+      } else if (end === "fail") this.gameOver(e.id, "chart");
+    }
+  }
+
+  /** Gates, laps and places; the player's finish wins (or, too far back, loses) the scene. */
+  private updateRace(): void {
+    const before = this.events.length;
+    updateTracks({ entities: this.entities, frame: this.frame, dimensions: this.dimensions, emit: (event) => this.emit(event) });
+    for (const event of this.events.slice(before)) {
+      if (event.type !== "finish") continue;
+      const racer = this.get(event.entity);
+      const track = this.get(event.track)?.track;
+      if (!racer || !isPlayer(racer) || !track) continue;
+      if (track.winPlace === 0 || event.place <= track.winPlace) {
+        this.won = true;
+        this.emit({ type: "win", entity: racer.id, goal: event.track, ...this.at(racer) });
+      } else this.gameOver(racer.id, "place");
+      return;
+    }
   }
 
   private updateTopdown(held: ReadonlySet<Action>): void {
@@ -1965,6 +2190,13 @@ export class World {
     b.vz = 0;
     b.grounded = false;
     b.standingOn = undefined;
+    if (player.flight) {
+      player.flight.now = player.flight.speed;
+      player.transform.rotationX = 0;
+      player.transform.rotation = 0;
+    }
+    if (player.character) player.character.pitch = 0;
+    if (player.vehicle) Object.assign(player.vehicle, { speed: 0, steer: 0, boostLeft: 0, drifting: false, driftTime: 0, driftDir: 0 });
     for (const p of [player.platformer, player.character]) {
       if (!p) continue;
       p.coyoteTimer = 0;
@@ -1990,8 +2222,16 @@ function createEntity(def: EntityDef): Entity {
     };
   }
   if (c.topdown) entity.topdown = resolveComponent<Topdown>("topdown", c.topdown);
-  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), coyoteTimer: 0, bufferTimer: 0, jumping: false };
-  if (entity.platformer || entity.topdown || entity.character) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
+  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), pitch: 0, coyoteTimer: 0, bufferTimer: 0, jumping: false };
+  if (c.flight) entity.flight = newFlightState(resolveComponent<Flight>("flight", c.flight));
+  if (c.vehicle) entity.vehicle = newVehicleState(resolveComponent<Vehicle>("vehicle", c.vehicle));
+  if (c.driver) entity.driver = resolveComponent<Driver>("driver", c.driver);
+  if (c.track) entity.track = { ...resolveComponent<TrackState>("track", c.track), racers: {}, finishers: 0 };
+  if (c.follow) {
+    const f = resolveComponent<FollowState>("follow", c.follow);
+    entity.follow = { ...f, path: Array.isArray(f.path) ? f.path.map((p) => [...p]) : f.path, along: f.start, arrived: false };
+  }
+  if (entity.platformer || entity.topdown || entity.character || entity.flight || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
   if (c.collectible) entity.collectible = resolveComponent<Collectible>("collectible", c.collectible);
   if (c.patrol) entity.patrol = { ...resolveComponent<Patrol>("patrol", c.patrol), originX: transform.x, originY: transform.y, originZ: transform.z };
   if (c.chase) {
@@ -2057,7 +2297,22 @@ function defaultCell(size: number, is3D: boolean): number {
 }
 
 function isPlayer(e: Entity): boolean {
-  return !!(e.platformer || e.topdown || e.character) && !!e.body;
+  return !!(e.platformer || e.topdown || e.character || e.flight || (e.vehicle && !e.driver)) && !!e.body;
+}
+
+/** The chart's tally for snapshots and assertions ("notes.miss == 0"). */
+function notesSnapshot(entities: readonly Entity[]): Pick<WorldSnapshot, "notes"> {
+  const b = entities.find((e) => e.beat)?.beat;
+  return b && b.chartNotes.length > 0 ? { notes: { ...b.tally } } : {};
+}
+
+/** The race for snapshots and assertions ("race.player.place == 1"). */
+function raceSnapshot(entities: readonly Entity[], frame: number): Pick<WorldSnapshot, "race"> {
+  const view = raceView(entities, frame);
+  if (!view) return {};
+  const race: NonNullable<WorldSnapshot["race"]> = {};
+  for (const r of view.racers) race[r.id] = { lap: r.lap, place: r.place, best: r.best, finished: r.finished };
+  return { race };
 }
 
 /** A stomp is a falling player whose feet were above the enemy's top on the previous frame. */
