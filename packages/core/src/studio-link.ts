@@ -1,7 +1,7 @@
 import type { Action, Diagnostic, SceneDef } from "./types.ts";
 import { World, type Entity, type GameEvent, type WorldOptions } from "./world.ts";
 import type { StudioGhost, StudioLook, StudioPreview } from "./studio-draw.ts";
-import { pointerOf, withPointer, type PointerInput } from "./input.ts";
+import { lookOf, pointerOf, withInput, type LookInput, type PointerInput } from "./input.ts";
 
 /** How a 2D game is on screen: its camera, and where its canvas is in the page. Studio maps pointers with it. */
 export interface GameView {
@@ -29,16 +29,17 @@ const ACTION_ORDER: readonly Action[] = ["left", "right", "up", "down", "jump", 
 /** One frame's input as a short string, the form a hot reload replays from. */
 export function inputKey(input: ReadonlySet<Action>): string {
   const pointer = pointerOf(input);
+  const look = lookOf(input);
   const actions = input.size === 0 ? "" : ACTION_ORDER.filter((a) => input.has(a)).join("+");
-  // The pointer, when the frame carried one: "actions|{json}".
-  return pointer ? `${actions}|${JSON.stringify(pointer)}` : actions;
+  // The pointer and look, when the frame carried them: "actions|{json}".
+  return pointer || look ? `${actions}|${JSON.stringify({ pointer, look })}` : actions;
 }
 
 function inputSet(key: string): ReadonlySet<Action> {
   const bar = key.indexOf("|");
   if (bar >= 0) {
     const actions = key.slice(0, bar);
-    return withPointer(actions === "" ? [] : (actions.split("+") as Action[]), JSON.parse(key.slice(bar + 1)) as PointerInput);
+    return withInput(actions === "" ? [] : (actions.split("+") as Action[]), JSON.parse(key.slice(bar + 1)) as { pointer?: PointerInput; look?: LookInput });
   }
   return key === "" ? NOTHING : new Set(key.split("+") as Action[]);
 }
