@@ -34,7 +34,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 
 /** Where the camera wants to be right now, and which zone (if any) decided it. */
 export function cameraGoal(entities: readonly CameraSubject[], world: { width: number; height: number }, view: { width: number; height: number }): { view: CameraView; zone?: CameraSubject } {
-  const target = entities.find((e) => e.camera) ?? entities.find((e) => e.platformer || e.topdown);
+  const target = entities.find((e) => e.camera) ?? entities.find((e) => e.platformer || e.topdown || (e.vehicle && !e.driver));
   let zoom = target?.camera?.zoom ?? 1;
   if (!target) return { view: { x: 0, y: 0, zoom } };
   const { x: tx, y: ty } = target.transform;

@@ -2,6 +2,7 @@ import {
   defaultDuration,
   InputScript,
   parseDuration,
+  raceView,
   renderAscii,
   ScriptError,
   secondsToFrames,
@@ -58,7 +59,7 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
   if (camera && !options.screenshot && !options.sheet) throw new CliError("--camera changes how frames are drawn, so it needs --screenshot or --sheet.");
   const watch = options.watch
     ? options.watch.split(",").map((id) => id.trim()).filter(Boolean)
-    : world.entities.filter((e) => e.platformer || e.topdown).map((e) => e.id);
+    : world.entities.filter((e) => e.platformer || e.topdown || (e.vehicle && !e.driver)).map((e) => e.id);
   for (const id of watch) {
     if (!world.get(id)) {
       throw new CliError(`--watch: no entity "${id}". Entities: ${world.entities.map((e) => e.id).join(", ")}.`);
@@ -96,6 +97,7 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
   );
   if (watch.length > 0) printTimeline(rows, watch);
   printEvents(world.events);
+  printRace(world);
   const outcome = world.won ? paint("green", "level complete") : "level not complete";
   console.log(`\n${paint("bold", "Final:")} ${outcome} · score ${world.score} · deaths ${world.deaths} · ${world.entities.length} entities`);
   if (ascii) console.log(`\n${ascii}`);
@@ -261,8 +263,13 @@ function printTimeline(rows: Row[], watch: string[]): void {
   }
 }
 
-function printEvents(events: readonly GameEvent[]): void {
-  console.log(`\n${paint("bold", "Events")}${events.length === 0 ? paint("dim", " (none)") : ""}`);
+/** Events too frequent to list one by one (every gate, every beat): counted instead. */
+const COUNTED = new Set(["gate", "beat"]);
+
+function printEvents(all: readonly GameEvent[]): void {
+  const events = all.filter((e) => !COUNTED.has(e.type));
+  const counted = [...COUNTED].map((type) => [type, all.filter((e) => e.type === type).length] as const).filter(([, n]) => n > 0);
+  console.log(`\n${paint("bold", "Events")}${events.length === 0 ? paint("dim", " (none)") : ""}${counted.length > 0 ? paint("dim", `  (not listed: ${counted.map(([t, n]) => `${n} ${t}`).join(", ")}; --json has them)`) : ""}`);
   for (const event of events.slice(0, MAX_EVENTS_SHOWN)) {
     const name = event.type === "custom" ? event.name : event.type;
     console.log(`  ${pad(`${fixed(event.time, 2)}s`, 7)} ${pad(name, 9)} ${describeEvent(event)}`);
@@ -310,11 +317,36 @@ function describeEvent(event: GameEvent): string {
       return `picked "${event.text}" (choice ${event.choice} on line ${event.line})`;
     case "endtalk":
       return `the talk with ${event.entity} ends`;
+    case "lap":
+      return `${event.entity} lap ${event.lap} in ${fixed(event.lapTime, 2)}s${event.best && event.lap > 1 ? " (best)" : ""}`;
+    case "finish":
+      return `${event.entity} finished ${ordinal(event.place)} in ${fixed(event.raceTime, 2)}s`;
+    case "boost":
+      return `${event.entity} ${event.kind === "drift" ? "drift mini-turbo" : "boost"}`;
+    case "arrive":
+      return `${event.entity} reached the end of ${event.path}`;
     case "custom":
       return `from ${event.entity}'s script${event.data === undefined ? "" : ` ${JSON.stringify(event.data)}`}`;
     default:
       return event.entity;
   }
+}
+
+/** The race on the scene's track: each racer's place, lap times and best lap. */
+function printRace(world: World): void {
+  const race = raceView(world.entities, world.frame);
+  if (!race || race.racers.length === 0) return;
+  console.log(`\n${paint("bold", "Race")} ${paint("dim", `(${race.laps} lap${race.laps === 1 ? "" : "s"})`)}`);
+  for (const r of race.racers) {
+    const laps = r.laps.length > 0 ? r.laps.map((t) => fixed(t, 2)).join(", ") : "no lap yet";
+    const state = r.finished ? paint("green", `finished, ${fixed(r.laps.reduce((a, b) => a + b, 0), 2)}s`) : `lap ${r.lap + 1} of ${race.laps}`;
+    console.log(`  ${pad(ordinal(r.place), 4)} ${pad(r.id, 12)} ${pad(`laps ${laps}`, 30)} ${r.best > 0 ? `best ${fixed(r.best, 2)}s  ` : ""}${state}`);
+  }
+}
+
+function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${suffix}`;
 }
 
 /** Reports a failing script as a CLI error naming the file, entity, hook and frame. */

@@ -63,14 +63,22 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
   if (result.solved) {
     lines.push(`${paint("green", "✓ SOLVED")}: ${target} at ${time(result.frame!)} (frame ${result.frame})`);
     lines.push(`  ludra play ${where} --inputs "${result.inputs}"`);
-    lines.push("", paint("bold", "Timing"));
-    lines.push(...formatWindows(result.windows ?? []));
+    if (result.race) {
+      const r = result.race;
+      lines.push("", paint("bold", "Race"));
+      lines.push(`  laps ${r.laps.map((t) => `${fixed(t, 2)}s`).join(", ")}  best ${r.best === undefined ? "-" : `${fixed(r.best, 2)}s`}${r.place ? `  place ${r.place}` : ""}`);
+      lines.push(paint("dim", "  The best lap a good player can drive: opponents slower than this make an easy race, faster an unwinnable one."));
+    } else {
+      lines.push("", paint("bold", "Timing"));
+      lines.push(...formatWindows(result.windows ?? []));
+    }
     const assertion = options.goal ?? "won == true";
     const testCase = { name: `the solver's route reaches ${options.goal ? options.goal : "the goal"}`, inputs: result.inputs, assert: [assertion] };
     lines.push("", paint("bold", "As a test") + paint("dim", " (add it to a tests/*.test.json file's \"tests\" list)"));
     lines.push(`  ${JSON.stringify(testCase)}`);
   } else {
     lines.push(`${paint("red", "✗ UNSOLVED")}: no way to reach ${target} found.`);
+    if (result.race?.finished) lines.push(`  The player finished the race (${result.race.place ? `place ${result.race.place}, ` : ""}laps ${result.race.laps.map((t) => fixed(t, 2)).join(", ")}) but didn't win: the opponents are faster than the best line the search found.`);
     if (result.exhausted) {
       lines.push(`  Every reachable place was tried${options["allow-deaths"] ? "" : " without dying"}: as far as the search can tell, it can't be done.`);
       if (!options["allow-deaths"]) lines.push(paint("dim", "  If the route is meant to cost a life, try --allow-deaths."));

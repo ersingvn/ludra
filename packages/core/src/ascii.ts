@@ -49,7 +49,7 @@ export function renderAscii(world: World, options: AsciiOptions = {}): string {
     ["^", (e) => !!e.hazard && e.body!.type !== "kinematic"],
     ["E", (e) => !!e.hazard && e.body!.type === "kinematic"],
     ["D", (e) => e.body!.type === "dynamic" && !e.platformer && !e.topdown],
-    ["@", (e) => !!(e.platformer || e.topdown)],
+    ["@", (e) => !!(e.platformer || e.topdown || (e.vehicle && !e.driver))],
   ];
   for (const [char, test] of passes) {
     for (const e of withBody.filter(test)) paint(e, char);

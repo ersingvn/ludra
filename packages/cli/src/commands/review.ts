@@ -10,6 +10,7 @@ import { decodePng } from "../png.ts";
 import { closeEnough, isClear, measurePresence, TINY_SHARE, type Presence } from "../readability.ts";
 import { listScenes, loadGame, loadProject, type Game, type Project } from "../project.ts";
 import { reviewShipping } from "../shipping.ts";
+import { reviewMotion } from "../motion-review.ts";
 import { areAlike, averageProfile, hueOverlap, hueProfile, repeatedTiles } from "../variety.ts";
 
 /**
@@ -44,7 +45,7 @@ const AREAS: Record<Area, string> = {
 };
 
 /** Events players cause or feel directly: silence on these reads as unfinished. */
-const IMPORTANT_EVENTS = new Set(["collect", "die", "stomp", "win", "gameover", "checkpoint", "jump", "spot", "talk", "pickup"]);
+const IMPORTANT_EVENTS = new Set(["collect", "die", "stomp", "win", "gameover", "checkpoint", "jump", "spot", "talk", "pickup", "lap", "finish", "boost", "note"]);
 const LISTED = 5;
 
 interface SceneInfo {
@@ -93,6 +94,7 @@ export async function review(dir: string, options: { json?: boolean; strict?: bo
   for (const scene of scenes) {
     reviewScene(project, scene, tests.cases.length > 0, add);
     reviewFairness(scene, add, !options.fast);
+    reviewMotion(scene.label, scene.game.scene, scene.game.scripts, scene.results, tests.cases.length > 0, add);
   }
   if (!options.fast) await reviewReadability(project, scenes, add);
   reviewDirection(project, add);
