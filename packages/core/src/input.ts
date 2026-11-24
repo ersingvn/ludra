@@ -17,7 +17,26 @@ export interface PointerInput {
 }
 
 /** One frame's input: the actions held, and the pointer when it is given (it stays where it was otherwise). */
-export type FrameInput = ReadonlySet<Action> & { readonly pointer?: PointerInput };
+export type FrameInput = ReadonlySet<Action> & { readonly pointer?: PointerInput; readonly look?: LookInput };
+
+/** How far the view turns on one frame, in degrees (mouse look, the right stick): `look:dx,dy` in input scripts. */
+export interface LookInput {
+  dx: number;
+  dy: number;
+}
+
+/** The look a frame's input carries, if any. */
+export function lookOf(input: ReadonlySet<Action>): LookInput | undefined {
+  return (input as FrameInput).look;
+}
+
+/** An input set with the pointer and/or look on it. A new set: `actions` is left as it was. */
+export function withInput(actions: Iterable<Action>, extra: { pointer?: PointerInput; look?: LookInput }): FrameInput {
+  const set = new Set(actions) as Set<Action> & { pointer?: PointerInput; look?: LookInput };
+  if (extra.pointer) set.pointer = extra.pointer;
+  if (extra.look) set.look = extra.look;
+  return set;
+}
 
 /** The pointer a frame's input carries, if any. */
 export function pointerOf(input: ReadonlySet<Action>): PointerInput | undefined {
@@ -55,6 +74,8 @@ export interface InputSegment {
   actions: ReadonlySet<Action>;
   frames: number;
   pointer?: PointerStep;
+  /** Degrees turned over the whole segment. */
+  look?: LookInput;
 }
 
 /** A tap without a duration holds the action for 0.1s. */
@@ -104,13 +125,36 @@ export class InputScript {
   static parse(text: string): InputScript {
     const segments: InputSegment[] = [];
     for (const token of tokens(text)) {
+      // "press:1,2&look:3,0:1f": a pointer input and a look on the same frames (the parts' lengths must agree).
+      const parts = token.split("&").map((part) => InputScript.segment(part.trim()));
+      if (parts.length === 1) {
+        segments.push(parts[0]!);
+        continue;
+      }
+      if (parts.some((p) => p.frames !== parts[0]!.frames)) throw new InputScriptError(`The parts of "${token}" last different times; give each the same duration, e.g. "press:1,2:1f&look:3,0:1f".`);
+      if (parts.filter((p) => p.pointer).length > 1 || parts.filter((p) => p.look).length > 1) throw new InputScriptError(`"${token}" joins two pointer inputs or two looks; "&" joins one of each.`);
+      const pointer = parts.find((p) => p.pointer)?.pointer;
+      const look = parts.find((p) => p.look)?.look;
+      segments.push({ actions: new Set(parts.flatMap((p) => [...p.actions])), frames: parts[0]!.frames, ...(pointer ? { pointer } : {}), ...(look ? { look } : {}) });
+    }
+    return new InputScript(segments);
+  }
+
+  private static segment(token: string): InputSegment {
+    {
       const [head = "", ...rest] = token.split(":").map((t) => t.trim());
 
       const actions = new Set<Action>();
       let verb: PointerVerb | undefined;
+      let looking = false;
       const names = head.split("+").map((n) => n.trim());
       for (const [i, name] of names.entries()) {
         if (name === "wait") continue;
+        if (name === "look") {
+          if (i !== names.length - 1) throw new InputScriptError(`"look" must come last in "${token}", after the held actions, e.g. "up+look:30,0:0.5s".`);
+          looking = true;
+          continue;
+        }
         if ((POINTER_VERBS as readonly string[]).includes(name)) {
           if (i !== names.length - 1) throw new InputScriptError(`"${name}" must come last in "${token}", after the held actions, e.g. "right+${name}:100,200".`);
           verb = name as PointerVerb;
@@ -140,10 +184,19 @@ export class InputScript {
         }
         pointer = { verb, at, to, hold: 1 };
       }
+      let look: LookInput | undefined;
+      if (looking) {
+        const turn = rest[0] !== undefined && rest[0].includes(",") ? rest.shift()! : undefined;
+        const [dx, dy, extra] = (turn ?? "").split(",").map((n) => Number(n.trim()));
+        if (turn === undefined || extra !== undefined || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+          throw new InputScriptError(`"${token}" needs how far to turn, in degrees: "look:dx,dy" (once) or "look:90,0:0.5s" (over half a second; +dx right, +dy down).`);
+        }
+        look = { dx: dx!, dy: dy! };
+      }
 
       if (rest.length > 1) throw new InputScriptError(`Invalid input "${token}". Use "action:duration", e.g. "right:1s". ${POINTER_HELP}`);
       const durationPart = rest[0];
-      let frames = verb === "drag" ? DRAG_FRAMES : verb ? 1 : TAP_FRAMES;
+      let frames = verb === "drag" ? DRAG_FRAMES : verb || look ? 1 : TAP_FRAMES;
       if (durationPart !== undefined) {
         try {
           frames = secondsToFrames(parseDuration(durationPart));
@@ -157,9 +210,8 @@ export class InputScript {
         pointer.hold = frames;
         frames = pointer.verb === "click" ? frames + 1 : frames + 2;
       }
-      segments.push({ actions, frames, ...(pointer ? { pointer } : {}) });
+      return { actions, frames, ...(pointer ? { pointer } : {}), ...(look ? { look } : {}) };
     }
-    return new InputScript(segments);
   }
 
   /** Actions held during the step that advances from `frame` to `frame + 1`, and where the pointer is. */
@@ -176,10 +228,10 @@ export class InputScript {
     if (start === undefined || frame < start) return NOTHING;
     const segment = this.segments[low]!;
     if (frame >= start + segment.frames) return NOTHING;
-    if (!this.usesPointer) return segment.actions;
-    const before = this.pointers[low];
+    const before = this.usesPointer ? this.pointers[low] : undefined;
     const pointer = segment.pointer ? pointerAt(segment.pointer, segment.frames, frame - start, before) : before;
-    return pointer ? withPointer(segment.actions, pointer) : segment.actions;
+    const look = segment.look ? lookAt(segment.look, segment.frames, frame - start) : undefined;
+    return pointer || look ? withInput(segment.actions, { pointer, look }) : segment.actions;
   }
 }
 
@@ -239,6 +291,13 @@ function pointerAt(step: PointerStep, frames: number, offset: number, before: Po
       return { ...point, down: true };
     }
   }
+}
+
+/** A look segment spread evenly over its frames; the last frame takes what's left, so the total is exact. */
+function lookAt(look: LookInput, frames: number, offset: number): LookInput {
+  const each = { dx: look.dx / frames, dy: look.dy / frames };
+  if (offset < frames - 1) return each;
+  return { dx: look.dx - each.dx * (frames - 1), dy: look.dy - each.dy * (frames - 1) };
 }
 
 function withoutDown(p: PointerInput): Omit<PointerInput, "down"> {

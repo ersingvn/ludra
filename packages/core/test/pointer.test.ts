@@ -245,3 +245,39 @@ describe("clickable, selection and ui", () => {
     assert.equal(world.events.filter((e) => e.type === "deal").length, 2);
   });
 });
+
+describe("look input (for part C's mouse look)", () => {
+  it("turns by dx,dy degrees over the segment, exactly, with actions and a pointer alongside", async () => {
+    const { lookOf } = await import("../src/index.ts");
+    const script = InputScript.parse("look:90,-30:3f, up+look:1.5,0, press:10,20:1f&look:2,3:1f");
+    const looks = Array.from({ length: script.totalFrames }, (_, f) => lookOf(script.at(f)));
+    assert.equal(script.totalFrames, 5);
+    assert.equal(looks.slice(0, 3).reduce((s, l) => s + l!.dx, 0), 90);
+    assert.deepEqual(looks[3], { dx: 1.5, dy: 0 });
+    assert.ok(script.at(3).has("up"));
+    assert.deepEqual(looks[4], { dx: 2, dy: 3 });
+    assert.deepEqual(script.at(4).pointer, { x: 10, y: 20, down: true });
+    assert.throws(() => InputScript.parse("look"), /how far to turn/);
+    assert.throws(() => InputScript.parse("press:1,2:2f&look:1,1:1f"), /different times/);
+  });
+
+  it("is kept by recordings and hot reload", async () => {
+    const { lookOf, withInput } = await import("../src/index.ts");
+    const takes = new Map<number, Take>();
+    const r = new Recorder({ session: "s", game: "g", entry: "main", version: () => "v", now: () => "t", save: (_, i, take) => takes.set(i, structuredClone(take)) });
+    const world = new World(SCENE);
+    r.begin(world, undefined);
+    const played = [withInput([], { look: { dx: 0.1, dy: 0.2 } }), withInput(["up"], { look: { dx: 0.1, dy: 0.2 } }), withInput([], { pointer: { x: 5, y: 5, down: true }, look: { dx: -1 / 3, dy: 0 } }), new Set<never>()];
+    for (const input of played) {
+      world.step(input);
+      r.step(world, input);
+    }
+    r.flush();
+    const script = InputScript.parse(takes.get(0)!.inputs);
+    assert.deepEqual(Array.from({ length: played.length }, (_, f) => lookOf(script.at(f))), played.map((p) => lookOf(p)));
+    assert.deepEqual(script.at(2).pointer, { x: 5, y: 5, down: true });
+    const keys = played.map((p) => inputKey(p));
+    assert.deepEqual(JSON.parse(keys[2]!.slice(1)).look, { dx: -1 / 3, dy: 0 }, "hot reload keys keep the look");
+    assert.equal(replayScene(SCENE, keys).result, "kept");
+  });
+});
