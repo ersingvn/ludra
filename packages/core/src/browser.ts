@@ -4,6 +4,7 @@ import { actionsUsed, Gamepads, TouchControls } from "./controls.ts";
 import { entityBox, inputKey, REPLAY_LIMIT, replayScene, type GameControl } from "./studio-link.ts";
 import { physicsEngineName } from "./engines.ts";
 import { drawDialogue } from "./dialogue-ui.ts";
+import { drawHealth } from "./combat-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
 import { InputScript } from "./input.ts";
@@ -1412,6 +1413,8 @@ class View {
     ctx.font = "600 18px system-ui, sans-serif";
     ctx.fillStyle = "#ffffff";
     ctx.fillText(parts.join("   "), 16, 30);
+    // The player's health (combat), as hearts or a bar under that line.
+    drawHealth(ctx, world);
     ctx.textAlign = "right";
     ctx.font = "500 13px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.6)";

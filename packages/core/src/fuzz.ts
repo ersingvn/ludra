@@ -68,6 +68,8 @@ export interface FuzzResult {
   outOfWork: boolean;
   /** Frames simulated in all: sessions plus softlock searches. */
   work: number;
+  /** Scenes with "waves": how many sessions reached each wave (from 1) and how many cleared it. */
+  waves?: { wave: number; reached: number; cleared: number }[];
 }
 
 export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
@@ -97,6 +99,7 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
   const quantum = probe.dimensions === 3 ? 1 : 16;
 
   const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], ...(winnable !== undefined ? { winnable } : {}), outOfTime: false, outOfWork: false, work: 0 };
+  const waves = probe.waveDefs.map((_, i) => ({ wave: i + 1, reached: 0, cleared: 0 }));
   const seen = new Set<string>();
   const checked = new Set<string>();
   /** Every place inside a softlock found so far, so one trap is reported once. */
@@ -133,6 +136,8 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
         }
         for (; eventsSeen < world.events.length; eventsSeen++) {
           const event = world.events[eventsSeen]!;
+          if (event.type === "wave") waves[event.wave - 1]!.reached++;
+          if (event.type === "waveclear") waves[event.wave - 1]!.cleared++;
           if (event.type !== "die") continue;
           const at = { x: snap(event.x, quantum), y: snap(event.y, quantum), ...(world.dimensions === 3 ? { z: snap(event.z ?? 0, quantum) } : {}) };
           const byPlace = deaths.get(event.cause) ?? new Map();
@@ -167,6 +172,7 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
 
   result.cells = seen.size;
   result.work = spent;
+  if (waves.length > 0) result.waves = waves;
   result.deaths = [...deaths]
     .map(([cause, places]) => ({ cause, count: [...places.values()].reduce((sum, p) => sum + p.count, 0), places: [...places.values()].sort((a, b) => b.count - a.count).slice(0, 5) }))
     .sort((a, b) => b.count - a.count);

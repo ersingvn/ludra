@@ -3,6 +3,8 @@ import { AUDIO_EXTENSIONS, EFFECT_FIELDS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, MOD
 import { isKnownSound, validateMusic, validateSounds } from "./sound.ts";
 import { expandTilemaps } from "./tilemap.ts";
 import { dialogueGives, validateDialogue, validateStoryEntity } from "./story.ts";
+import { validateCombatEntity } from "./combat.ts";
+import { validateSpawnEntity, validateWaves } from "./spawn.ts";
 import { EVENT_TYPES, type Diagnostic, type SceneDef } from "./types.ts";
 
 export interface ValidationResult {
@@ -21,7 +23,7 @@ const REQUIRED_EXAMPLES: Partial<Record<ComponentName, string>> = {
  * Checks a parsed scene file. Every diagnostic names the exact JSON path and,
  * where possible, a fix an agent can apply without guessing.
  */
-export function validateScene(input: unknown): ValidationResult {
+export function validateScene(input: unknown, options: { spawnedPrefabs?: boolean } = {}): ValidationResult {
   const diagnostics: Diagnostic[] = [];
   const error = (code: string, path: string, message: string, fix?: string) =>
     diagnostics.push({ severity: "error", code, path, message, fix });
@@ -111,6 +113,9 @@ export function validateScene(input: unknown): ValidationResult {
   /** Item names something in the scene gives (item entities, dialogue), and what goals and locks need. */
   const itemSources = new Set<string>();
   const itemNeeds: { path: string; label: string; name: string; what: string }[] = [];
+  /** Prefabs the scene names (combat and waves spawn them), when it has a prefabs table to check against. */
+  const prefabDefs = isObject(raw.prefabs) ? raw.prefabs : {};
+  const prefabNames = new Set(Object.keys(prefabDefs));
 
   raw.entities.forEach((entity: unknown, i: number) => {
     const path = `entities[${i}]`;
@@ -169,7 +174,8 @@ export function validateScene(input: unknown): ValidationResult {
         error("E_COMPONENT_NOT_OBJECT", componentPath, `Component "${name}" on entity ${label} must be an object.`, `Use "${name}": {}.`);
         continue;
       }
-      validateFields(COMPONENTS[name].fields, value, componentPath, name, ` on entity ${label}`, error, warn);
+      // shooter.aim is a word or a number of degrees: checked with the combat rules.
+      validateFields(COMPONENTS[name].fields, value, componentPath, name, ` on entity ${label}`, error, warn, name === "shooter" ? ["aim"] : []);
     }
 
     for (const name of Object.keys(components)) {
@@ -386,6 +392,8 @@ export function validateScene(input: unknown): ValidationResult {
     if (isObject(components.hazard) && components.hazard.stompable === true) availableScore += numberOr(components.hazard.score, 0);
     if (isObject(components.goal)) goals.push({ path: `${path}.components.goal.requireScore`, label, requireScore: numberOr(components.goal.requireScore, 0) });
     validateStoryEntity(components, path, label, error, warn, itemSources, itemNeeds);
+    validateCombatEntity(components, path, label, prefabNames, error, warn);
+    validateSpawnEntity(components, path, label, prefabNames, prefabDefs, error, warn);
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
     // Only bodies that gravity actually pulls down need something to stand on.
@@ -426,11 +434,50 @@ export function validateScene(input: unknown): ValidationResult {
       `Fine if an earlier scene gives it (items carry over) or a script calls world.items.add("${need.name}"). Otherwise add an entity with "item": { "name": "${need.name}" }.`,
     );
   }
+  if (raw.waves !== undefined) validateWaves(raw.waves, prefabNames, prefabDefs, new Set(ids.keys()), error, warn);
+  if (options.spawnedPrefabs !== false) validateSpawnedPrefabs(raw, prefabDefs, is3D, error, warn);
   if (!hasPlayer) {
     warn("W_NO_PLAYER", "entities", is3D ? 'No entity has a "character" component, so nothing responds to input (fine if scripts read input).' : 'No entity has a "platformer" or "topdown" component, so nothing responds to input (fine if scripts read input).');
   }
 
   return result();
+}
+
+/**
+ * Prefabs that combat and waves spawn are never placed in the scene, so check them here as an entity
+ * of their own would be: a broken bullet should fail `ludra check`, not the game at its first shot.
+ */
+function validateSpawnedPrefabs(raw: Record<string, unknown>, prefabDefs: Record<string, unknown>, is3D: boolean, error: Report, warn: Report): void {
+  const named = new Set<string>();
+  const add = (name: unknown) => typeof name === "string" && name !== "" && isObject(prefabDefs[name]) && named.add(name);
+  const scan = (c: unknown) => {
+    if (!isObject(c)) return;
+    if (isObject(c.shooter)) add(c.shooter.projectile);
+    if (isObject(c.spawner)) add(c.spawner.prefab);
+    if (isObject(c.health)) add(c.health.drop);
+  };
+  if (Array.isArray(raw.entities)) for (const e of raw.entities) if (isObject(e)) scan(e.components);
+  if (Array.isArray(raw.waves)) for (const w of raw.waves) if (isObject(w) && Array.isArray(w.spawn)) for (const g of w.spawn) if (isObject(g)) add(g.prefab);
+  // What spawned things spawn in turn (a boss's bullets, a nest's eggs).
+  for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
+  for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
+  for (const name of named) {
+    const components = (prefabDefs[name] as Record<string, unknown>).components;
+    if (!isObject(components)) continue;
+    const inner = validateScene({
+      ...(is3D ? { world: { dimensions: 3 } } : {}),
+      prefabs: prefabDefs,
+      entities: [{ id: name, components: { transform: is3D ? { x: 0, y: 0, z: 0 } : { x: 0, y: 0 }, ...components } }],
+    }, { spawnedPrefabs: false });
+    for (const d of inner.diagnostics) {
+      if (["W_NO_PLAYER", "W_NOTHING_TO_STAND_ON", "E_GOAL_UNREACHABLE", "W_FOLLOW_NOWHERE"].includes(d.code)) continue;
+      // Problems with other prefabs are reported where they are named.
+      if (d.path.startsWith("prefabs") || !d.path.startsWith("entities[0]")) continue;
+      const path = d.path.replace("entities[0]", `prefabs.${name}`);
+      const message = d.message.replaceAll(`entity "${name}"`, `prefab "${name}"`);
+      (d.severity === "error" ? error : warn)(d.code, path, message, d.fix);
+    }
+  }
 }
 
 /** Body fields that only rapier physics reads. */

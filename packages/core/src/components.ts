@@ -51,6 +51,13 @@ export const COMPONENT_NAMES = [
   "camera3d",
   "tilemap",
   "tween",
+  "health",
+  "damage",
+  "projectile",
+  "shooter",
+  "melee",
+  "spawner",
+  "follow",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -244,6 +251,116 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
     fields: {
       stompable: { type: "boolean", default: false, description: "Landing on it from above destroys it and bounces the player instead." },
       score: { type: "number", default: 0, description: "Points added when stomped." },
+      damage: {
+        type: "number",
+        min: 0,
+        default: 0,
+        description: 'Health it takes from a player with a "health" component (with its invulnerable time between hits). 0 = kills outright, as for a player without health.',
+      },
+    },
+  },
+  health: {
+    description:
+      'Can be hurt and destroyed. Anything with "damage" that touches it (bullets, swords, enemies) takes health away, unless it is on the same team; at 0 it is "dead". Fires "hit" (amount, from, health left) and "dead". A player\'s health is on the default HUD (hearts, or a bar past 10) and comes back full when it respawns. Tests: "health.<id> >= 2", "alive.enemy == 0".',
+    requires: ["transform"],
+    fields: {
+      max: { type: "number", min: 1, default: 3, description: "Full health, and what it starts with." },
+      team: { type: "string", default: "", description: 'Its side: "player", "enemy", "ally", "base", anything. Damage never hurts its own team unless its "to" names it. "" = "player" for players, "enemy" for everything else.' },
+      invulnerable: { type: "number", min: 0, default: 0, description: 'Seconds it can\'t be hurt after a hit (the blink after a player is struck). 0 = every hit counts. Players usually want 0.5 to 1.' },
+      onZero: {
+        type: "enum",
+        values: ["", "remove", "respawn", "event"],
+        default: "",
+        description: 'What dead means: remove (gone), respawn (back where it started, full health; a player loses a life), event (stays at 0 and only fires "dead", for a script to decide). "" = respawn for players, remove for everything else.',
+      },
+      score: { type: "number", default: 0, description: "Points added when it dies (an enemy shot down)." },
+      drop: { type: "string", default: "", description: 'A prefab spawned where it dies: a coin, a heart, a power-up. "" = nothing.' },
+      lose: { type: "boolean", default: false, description: "The game is over when it dies: the base in tower defense, the one you escort." },
+      hud: { type: "enum", values: ["auto", "hearts", "bar", "none"], default: "auto", description: "Players: how the default HUD shows it. auto = hearts up to 10, a bar above. A game's own drawUI replaces it." },
+    },
+  },
+  damage: {
+    description:
+      'Hurts what it touches: a bullet, a sword, spikes, an enemy\'s body. Each new touch takes "amount" from the other\'s health (staying in contact hurts again once the target\'s invulnerable time is over). Teams keep friendly fire out: by default it hurts every team but its own (its own health\'s team, or for a projectile the shooter\'s); "to" lists the teams it hurts instead.',
+    requires: ["transform", "body"],
+    fields: {
+      amount: { type: "number", min: 0, default: 1, description: "Health taken per hit." },
+      to: { type: "strings", default: [], description: 'Teams it hurts, e.g. ["player"] for an enemy bullet, ["enemy"] for the player\'s. [] = every team but its own.' },
+      knockback: { type: "number", min: 0, default: 0, description: "Speed (px/s, 3D m/s) the target is pushed away from it with, for a moment its controls can't override." },
+      once: { type: "boolean", default: false, description: "Hurts each target once in its life (an explosion, a trap that springs), instead of again on every new touch." },
+    },
+  },
+  projectile: {
+    description:
+      'Flies by itself: a bullet, an arrow, a fireball. A "shooter" spawns it pointed where it aims (it moves at "speed" along that line; a dynamic body arcs under gravity instead). It is removed after "life" seconds, when it leaves the world, or when it hits a solid (unless it bounces). With "damage" it hurts what it hits and is used up (unless it pierces). Use a sensor body.',
+    requires: ["transform", "body"],
+    fields: {
+      speed: { type: "number", min: 0, default: 480, description: "px/s (3D: m/s; default there 20)." },
+      life: { type: "number", min: 0, default: 2, description: "Seconds before it disappears." },
+      pierce: { type: "number", min: 0, default: 0, description: "Targets it passes through before it is used up. 0 = stops at the first." },
+      bounce: { type: "number", min: 0, default: 0, description: "Times it bounces off solids before it is removed." },
+      homing: { type: "number", min: 0, default: 0, description: "Degrees per second it turns toward the nearest target it can hurt. 0 = flies straight." },
+    },
+  },
+  shooter: {
+    description:
+      'Fires "projectile" prefabs. A player fires while its trigger is held; anything else fires on its own (when a target is within "range", if set). "aim": facing (the way it moves or last moved), pointer (the mouse or touch, when the game has one; facing otherwise), stick (the arrow keys held now, else facing), target (the nearest one it can hurt, or "target"), or a number: degrees clockwise from right (2D: -90 is up; 3D: a turn around y, 0 = -z). "pattern" fans or rings shots and spins them: bullet hell. In 3D (or 2D) "hitscan" fires an instant ray instead of a projectile. Fires "shoot".',
+    requires: ["transform"],
+    fields: {
+      projectile: { type: "string", default: "", description: 'The prefab to fire, e.g. "bullet". It needs a "projectile" component (and "damage" to hurt).' },
+      rate: { type: "number", min: 0.01, default: 4, description: "Shots per second while firing." },
+      aim: { type: "string", default: "facing", description: 'facing, pointer, stick, target, or a number of degrees (see above), e.g. "aim": -90.' },
+      trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player, always for anything else.' },
+      target: { type: "string", default: "", description: 'aim target and range: an entity id or a team. "" = the nearest thing it can hurt.' },
+      range: { type: "number", min: 0, default: 0, description: "Only fires when its target is this close (towers, turrets, enemies that wait). 0 = any distance." },
+      pattern: { type: "object", default: {}, description: '{ "count": shots per volley, "spread": degrees they fan over (360 = a ring), "spin": degrees per second the pattern turns }. E.g. { "count": 12, "spread": 360, "spin": 40 } spirals.' },
+      offset: { type: "number", min: 0, default: 0, description: "How far ahead of its center shots appear. 0 = just outside its body." },
+      delay: { type: "number", min: 0, default: 0, description: "Seconds before the first shot." },
+      hitscan: { type: "boolean", default: false, description: 'An instant ray instead of a projectile (3D guns, lasers): hurts the first thing with health on the line, up to "distance".' },
+      damage: { type: "number", min: 0, default: 1, description: "hitscan: health each shot takes." },
+      distance: { type: "number", min: 0, default: 0, description: "hitscan: how far the ray reaches. 0 = 1000 px (100 m in 3D)." },
+    },
+  },
+  melee: {
+    description:
+      'A short swing that hurts what is in front of it: a sword, a punch, a bite. A player swings when it presses its trigger; anything else when a target is in reach. A swing winds up, strikes for "active" seconds (a box of width × height, "reach" ahead of its center, hurts each target once) and recovers; it can\'t swing again until then. Fires "swing" when it strikes.',
+    requires: ["transform"],
+    fields: {
+      damage: { type: "number", min: 0, default: 1, description: "Health each strike takes." },
+      width: { type: "number", min: 0, default: 0, description: "Strike box size along its facing. 0 = 32 px (3D: 1 m)." },
+      height: { type: "number", min: 0, default: 0, description: "Strike box size across. 0 = 32 px (3D: 1 m)." },
+      reach: { type: "number", min: 0, default: 0, description: "From its center to the box's center. 0 = just outside its body." },
+      windup: { type: "number", min: 0, default: 0.08, description: "Seconds between the press and the strike (anticipation)." },
+      active: { type: "number", min: 0.01, default: 0.12, description: "Seconds the strike hurts." },
+      recovery: { type: "number", min: 0, default: 0.2, description: "Seconds after, before it can swing again." },
+      trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player; anything else swings when a target is in reach.' },
+      knockback: { type: "number", min: 0, default: 0, description: "Speed the target is pushed away with." },
+      to: { type: "strings", default: [], description: "Teams it hurts. [] = every team but its own." },
+    },
+  },
+  spawner: {
+    description:
+      'Makes copies of a prefab over time: enemies from a cave, cars on a road, meteors. Every "every" seconds, up to "count" in all and "max" alive at once, at its position (or anywhere in "area" around it, by the world\'s seed). With "path", what it spawns walks that path (tower defense). Fires "spawn".',
+    requires: ["transform"],
+    fields: {
+      prefab: { type: "string", description: 'The prefab to spawn, e.g. "slime".' },
+      every: { type: "number", min: 0.01, default: 1, description: "Seconds between spawns." },
+      count: { type: "number", min: 0, default: 0, description: "How many in all. 0 = no end." },
+      max: { type: "number", min: 0, default: 0, description: "Most alive at once: it waits while there are this many. 0 = no limit." },
+      delay: { type: "number", min: 0, default: 0, description: "Seconds before the first one." },
+      area: { type: "object", default: {}, description: '{ "width", "height" } (3D: and "depth") around it to spawn anywhere in. {} = exactly at its center.' },
+      path: { type: "points", default: [], description: 'World points [[x, y], ...] what it spawns walks, in order (it gets a "follow"). [] = none.' },
+    },
+  },
+  follow: {
+    description:
+      'Walks a path: through "path" points in order, or around walls to the entity "to" (world.findPath). Tower-defense creeps, guards on a route, a train. Needs a kinematic or dynamic body (in a side view with gravity it only walks along x).',
+    requires: ["transform", "body"],
+    fields: {
+      path: { type: "points", default: [], description: "World points [[x, y], ...] (3D: [x, y, z]) to walk through, in order." },
+      to: { type: "string", default: "", description: 'Instead of a path: walk around walls to this entity (where it stands at the start), e.g. "base".' },
+      speed: { type: "number", min: 0, default: 80, description: "px/s (3D: m/s; default there 3)." },
+      end: { type: "enum", values: ["stop", "loop", "remove"], default: "stop", description: "At the end: stop there, loop back to the first point, or be removed (it got through)." },
     },
   },
   item: {
@@ -689,6 +806,8 @@ export interface Patrol {
 export interface Hazard {
   stompable: boolean;
   score: number;
+  /** Health taken from a player with `health`; 0 = kills outright. */
+  damage: number;
 }
 
 export interface Joint {

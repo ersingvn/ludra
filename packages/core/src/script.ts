@@ -50,6 +50,9 @@ export interface ScriptEntity {
   readonly height: number;
   /** False once the entity has been destroyed or collected. */
   readonly exists: boolean;
+  /** Health left and full health, with a "health" component; undefined without one. world.damage and world.heal change it. */
+  readonly health: number | undefined;
+  readonly maxHealth: number | undefined;
   /**
    * Data kept between frames. Use JSON values only. Tests can read it as
    * `<id>.state.<key>`, for example `"door.state.open == true"`.
@@ -147,6 +150,17 @@ export interface ScriptWorld {
     /** Moves on to the saved game, like goto: a game's own title screen calls it for Continue. False when there's none. */
     continue(): boolean;
   };
+  /**
+   * Takes health from an entity with "health", as a hit would: a "hit" event (from this script's entity),
+   * its invulnerable time, and "dead" at 0. False when nothing happened (no health, dead, or invulnerable).
+   */
+  damage(entity: ScriptEntity | string, amount: number, options?: { knockback?: number }): boolean;
+  /** Gives back health, up to its max (a potion, a heart pickup). */
+  heal(entity: ScriptEntity | string, amount: number): void;
+  /** How many living things with health a team has, e.g. world.alive("enemy"). */
+  alive(team: string): number;
+  /** The wave under way, from 1 (0 before the first, or without "waves"). */
+  readonly wave: number;
   /** A number in [0, 1). Seeded by `world.seed`, so runs stay deterministic. Never use Math.random. */
   random(): number;
   /**
@@ -379,7 +393,7 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               applyImpulse(x, y, at?)  strike it (velocity += impulse / mass)    applyForce(x, y, at?)  push every frame;
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
-              has("component"), touches(otherOrId)
+              has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
 ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score, lives (read/write)
               items.get(name), items.add(name, n?), items.take(name, n?) -> bool, items.all()   the inventory
               flags             story state: world.flags.metSmith = true; if (world.flags.quest === "done") ...
@@ -390,6 +404,8 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               win()             completes the level        lose()   game over
               goto(scenePath)   moves on to another scene (title -> level 1, a door to the next room)
               emit(name, data?) custom event: counted by "events.<name>" in tests, usable as an effects key
+              damage(entityOrId, amount, { knockback? }) -> bool   hurt it like a hit (events, invulnerability, dead at 0)
+              heal(entityOrId, amount)   alive(team) -> count of living things with health   wave (the wave under way)
               random()          deterministic, seeded by world.seed. Never use Math.random or Date
               raycast(from, to, { ignore?, sensors? }) -> { entity, x, y, distance, normal } | undefined
               findPath(from, to, { size?, cell? }) -> [{ x, y }, ...] | undefined   2D: a way around walls

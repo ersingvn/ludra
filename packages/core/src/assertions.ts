@@ -10,7 +10,7 @@ type Operator = (typeof OPERATORS)[number];
 const ENTITY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "exists", "rotation", "rotationX", "rotationY"] as const;
 type EntityField = (typeof ENTITY_FIELDS)[number];
 
-const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives"] as const;
+const WORLD_FIELDS = ["score", "deaths", "won", "lost", "lives", "wave"] as const;
 type WorldField = (typeof WORLD_FIELDS)[number];
 
 type Subject =
@@ -21,6 +21,9 @@ type Subject =
   /** How many of an item the player carries, or a story flag. */
   | { kind: "items"; name: string }
   | { kind: "flags"; name: string }
+  /** An entity's health left (0 once it is gone), and how many living things with health a team has. */
+  | { kind: "health"; id: string }
+  | { kind: "alive"; team: string }
   | { kind: "state"; id: string; key: string };
 
 type Value = number | boolean | string;
@@ -37,7 +40,7 @@ export interface Assertion {
 export class AssertionSyntaxError extends Error {}
 
 const EXAMPLES =
-  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true".';
+  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true", "health.player >= 2", "alive.enemy == 0", "wave == 3".';
 
 /** Parses `<subject> <op> <value> [at <time|end>]`. */
 export function parseAssertion(source: string): Assertion {
@@ -52,6 +55,10 @@ export function parseAssertion(source: string): Assertion {
   } else if (lhs.startsWith("events.") && lhs.length > "events.".length) {
     const name = lhs.slice("events.".length);
     subject = { kind: "events", name, builtin: (EVENT_TYPES as readonly string[]).includes(name) };
+  } else if (/^health\.[\w-]+$/.test(lhs)) {
+    subject = { kind: "health", id: lhs.slice("health.".length) };
+  } else if (/^alive\.[\w-]+$/.test(lhs)) {
+    subject = { kind: "alive", team: lhs.slice("alive.".length) };
   } else if (/^(items|flags)\.[\w-]+$/.test(lhs)) {
     const dot = lhs.indexOf(".");
     subject = { kind: lhs.slice(0, dot) as "items" | "flags", name: lhs.slice(dot + 1) };
@@ -62,7 +69,7 @@ export function parseAssertion(source: string): Assertion {
     const field = lhs.slice(dot + 1);
     if (dot <= 0 || !(ENTITY_FIELDS as readonly string[]).includes(field)) {
       throw new AssertionSyntaxError(
-        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
+        `"${lhs}" is not something Ludra can check. Use ${WORLD_FIELDS.join(", ")}, events.<name>, items.<name>, flags.<name>, health.<entityId>, alive.<team>, <entityId>.<${ENTITY_FIELDS.join("|")}> or <entityId>.state.<key>.`,
       );
     }
     subject = { kind: "entity", id: lhs.slice(0, dot), field: field as EntityField };
@@ -106,12 +113,16 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
     case "world":
       actual = snapshot[subject.field];
       label = subject.field;
+      if (actual === undefined && subject.field === "wave") {
+        return { source, pass: false, actual, time, message: 'wave is not set: the scene has no "waves". Run `ludra components waves`.' };
+      }
       if (actual === undefined) {
         return { source, pass: false, actual, time, message: `${label} is not set: the scene has unlimited retries. Add "lives" to "world" to count them.` };
       }
       break;
     case "events": {
-      const matches = (e: GameEvent) => (subject.builtin ? e.type === subject.name : e.type === "custom" && e.name === subject.name);
+      // A script may emit a combat event's name itself (games from before v1.0): both count.
+      const matches = (e: GameEvent) => (e.type === "custom" ? e.name === subject.name : subject.builtin && e.type === subject.name);
       actual = events.filter((e) => matches(e) && e.frame <= snapshot.frame).length;
       label = `events.${subject.name}`;
       break;
@@ -129,6 +140,20 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
       if (actual === undefined) {
         return { source, pass: false, actual, time, message: `${label} is not set at ${time.toFixed(2)}s. Dialogue "set" or a script (world.flags.${subject.name} = ...) sets it.` };
       }
+      break;
+    case "health": {
+      const entity = snapshot.entities[subject.id];
+      label = `health.${subject.id}`;
+      if (entity && entity.health === undefined) {
+        return { source, pass: false, actual: undefined, time, message: `entity "${subject.id}" has no "health" component.` };
+      }
+      // Gone (killed and removed) reads as 0.
+      actual = entity?.health ?? 0;
+      break;
+    }
+    case "alive":
+      actual = snapshot.alive?.[subject.team] ?? 0;
+      label = `alive.${subject.team}`;
       break;
     case "state": {
       const entity = snapshot.entities[subject.id];
@@ -232,6 +257,8 @@ export interface TestResult {
   events: string[];
   /** Entities the player talked to (`dialogue`), so review knows which conversations a test opens. */
   talked?: string[];
+  /** Waves (numbers from 1) the run cleared, so review knows which waves a test plays through. */
+  waves?: number[];
 }
 
 export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions = {}): TestResult {
@@ -272,5 +299,6 @@ export function runTest(scene: SceneDef, test: TestCase, options: WorldOptions =
   });
   const events = [...new Set(world.events.map((e) => (e.type === "custom" ? e.name : e.type)))];
   const talked = [...new Set(world.events.flatMap((e) => (e.type === "talk" ? [e.entity] : [])))];
-  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}) };
+  const waves = [...new Set(world.events.flatMap((e) => (e.type === "waveclear" ? [e.wave] : [])))];
+  return { name: test.name, pass: results.every((r) => r.pass), duration: frames * FIXED_DT, results, events, ...(talked.length > 0 ? { talked } : {}), ...(waves.length > 0 ? { waves } : {}) };
 }

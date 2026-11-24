@@ -37,3 +37,18 @@ export {
   type Talking,
 } from "./story.ts";
 export { drawDialogue } from "./dialogue-ui.ts";
+export {
+  aimProblem,
+  AIMS,
+  hurts,
+  unkillableTeams,
+  type CombatEvent,
+  type Damage,
+  type Health,
+  type Melee,
+  type Pattern,
+  type Projectile,
+  type Shooter,
+} from "./combat.ts";
+export { currentWave, unwinnableWaves, WAVES_REFERENCE, type Follow, type Spawner, type WaveDef, type WaveSpawn } from "./spawn.ts";
+export { drawHealth } from "./combat-ui.ts";

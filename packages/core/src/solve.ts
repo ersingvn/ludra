@@ -540,7 +540,8 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
     return false;
   };
 
-  return presses.map((press) => {
+  // Presses after the win changed nothing (and have no save to start from).
+  return presses.filter((press) => press.frame < wonAt).map((press) => {
     const { frame, action, end } = press;
     // This press moved by `by` frames; every other press stays where it was.
     const shifted = (by: number) => {
@@ -568,9 +569,16 @@ export function findPlayer(world: World): Entity | undefined {
 
 /** What a player can do at once, by how it is controlled. */
 export function defaultChoices(player: Entity): Action[][] {
-  if (player.platformer) return [[], ["right"], ["left"], ["jump"], ["right", "jump"], ["left", "jump"]];
+  // A player that fights (shooter, melee) presses its trigger too, alone and on the move.
+  const triggers = [player.shooter?.trigger, player.melee?.trigger].flatMap((t) => (t === undefined || t === "always" ? [] : [(t || "action") as Action]));
+  const trigger = triggers.find((t) => t !== "jump");
+  if (player.platformer) {
+    const moves: Action[][] = [[], ["right"], ["left"], ["jump"], ["right", "jump"], ["left", "jump"]];
+    return trigger ? [...moves, [trigger], ["right", trigger], ["left", trigger]] : moves;
+  }
   const moves: Action[][] = [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"]];
-  if (player.character) return [...moves, ...moves.map((m) => [...m, "jump" as Action])];
+  if (player.character) return [...moves, ...moves.map((m) => [...m, "jump" as Action]), ...(trigger ? moves.map((m) => [...m, trigger]) : [])];
+  if (trigger) return [...moves, ...moves.slice(1).map((m) => [...m, trigger]), [trigger]];
   return [...moves, ["action"]];
 }
 
@@ -580,6 +588,8 @@ function cellKey(world: World, p: Entity, q: number): string {
   if (world.dimensions === 3) parts.push(Math.floor(t.z / q));
   let states = "";
   for (const e of world.entities) if (Object.keys(e.state).length > 0) states += `${e.id}=${JSON.stringify(e.state)};`;
+  // Health is part of where a fight is: the same place with less of it is not the same place.
+  for (const e of world.entities) if (e.health) states += `${e.id}♥${e.health.current};`;
   return `${parts.join(",")}|${p.body?.grounded ? 1 : 0}|${world.score}|${world.entities.length}|${hash(states)}`;
 }
 

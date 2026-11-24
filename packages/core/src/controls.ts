@@ -17,6 +17,15 @@ export function actionsUsed(scenes: readonly SceneDef[], scriptSources: readonly
         if (directions !== "y") add("left", "right");
         if (directions !== "x") add("up", "down");
       }
+      // Fighting needs its trigger: a player's shooter or melee (action unless it says jump; "always" needs none).
+      if (c.platformer || c.topdown) {
+        for (const weapon of [c.shooter, c.melee]) {
+          if (!weapon) continue;
+          const trigger = weapon.trigger ?? "";
+          if (trigger === "" || trigger === "action") add("action");
+          else if (trigger === "jump") add("jump");
+        }
+      }
       // Talking needs action, and up/down when a line offers choices.
       if (c.dialogue) {
         add("action");

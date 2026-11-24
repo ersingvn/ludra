@@ -1,10 +1,11 @@
 import type { MusicDef, SoundDef } from "./sound.ts";
+import type { WaveDef } from "./spawn.ts";
 
 export type Action = "left" | "right" | "up" | "down" | "jump" | "action";
 
 export const ACTIONS: readonly Action[] = ["left", "right", "up", "down", "jump", "action"];
 
-export const EVENT_TYPES = ["jump", "land", "collect", "die", "stomp", "win", "bounce", "checkpoint", "gameover", "goto", "spot", "giveup", "saved", "cleared", "pickup", "unlock", "locked", "talk", "say", "choose", "endtalk"] as const;
+export const EVENT_TYPES = ["jump", "land", "collect", "die", "stomp", "win", "bounce", "checkpoint", "gameover", "goto", "spot", "giveup", "saved", "cleared", "pickup", "unlock", "locked", "talk", "say", "choose", "endtalk", "hit", "dead", "shoot", "swing", "spawn", "wave", "waveclear"] as const;
 export type GameEventType = (typeof EVENT_TYPES)[number];
 
 /** What happens visually and audibly when a game event fires. See `EFFECT_FIELDS`. */
@@ -107,6 +108,8 @@ export interface SceneDef {
    * adds every `prefabs/*.prefab.json` file here.
    */
   prefabs?: Record<string, PrefabDef>;
+  /** Enemies sent in waves (spawn.ts). See `ludra components waves`. */
+  waves?: WaveDef[];
   entities: EntityDef[];
 }
 

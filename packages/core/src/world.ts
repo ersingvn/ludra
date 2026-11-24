@@ -53,6 +53,25 @@ import {
   type Talking,
 } from "./story.ts";
 import { buildGrid, findPath, type NavGrid } from "./nav.ts";
+import {
+  aliveByTeam,
+  applyDamage,
+  combatAfterPhysics,
+  combatBeforePhysics,
+  createCombat,
+  heal,
+  knocked,
+  restoreHealth,
+  type CombatEvent,
+  type CombatHost,
+  type DamageState,
+  type Facing,
+  type HealthState,
+  type MeleeState,
+  type ProjectileState,
+  type ShooterState,
+} from "./combat.ts";
+import { copyWaves, createSpawn, createWaves, currentWave, spawnBeforePhysics, updateWaves, type FollowState, type SpawnerState, type WaveDef, type WavesState } from "./spawn.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
 import type { CameraZone } from "./camera.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
@@ -149,6 +168,16 @@ export interface Entity {
   camera3d?: Camera3D;
   /** Tweens declared on the entity or started by its scripts. */
   tweens?: TweenState[];
+  /** Combat (combat.ts): what it can take, deal, fire and swing, and which way it faces. */
+  health?: HealthState;
+  damage?: DamageState;
+  projectile?: ProjectileState;
+  shooter?: ShooterState;
+  melee?: MeleeState;
+  facing?: Facing;
+  /** Spawning (spawn.ts). */
+  spawner?: SpawnerState;
+  follow?: FollowState;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -188,6 +217,8 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "endtalk"; entity: string }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
+  /** hit, dead, shoot, swing, spawn, wave, waveclear: see combat.ts. */
+  | CombatEvent
 );
 
 type EventPayload = GameEvent extends infer E ? (E extends GameEvent ? Omit<E, "frame" | "time"> : never) : never;
@@ -208,6 +239,8 @@ export interface EntitySnapshot {
   rotationY?: number;
   /** Present when a script stored data on the entity. */
   state?: Record<string, unknown>;
+  /** Health left, when it has a "health" component. */
+  health?: number;
 }
 
 export interface WorldOptions {
@@ -237,6 +270,10 @@ export interface WorldSnapshot {
   flags?: Record<string, Flag>;
   /** Who the player is talking to, when a conversation is open. */
   talking?: string;
+  /** Living things with health, by team. Present while anything has health. */
+  alive?: Record<string, number>;
+  /** The wave under way (from 1; 0 before the first), when the scene has waves. */
+  wave?: number;
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -270,6 +307,8 @@ const TOUCH_MARGIN = 1;
 const EPSILON = 1e-4;
 
 const SAVED = Symbol("saved");
+/** Built-in since v1.0 (combat), so scripts written before may still emit them as their own events. */
+const COMBAT_EVENT_NAMES: ReadonlySet<string> = new Set(["hit", "dead", "shoot", "swing", "spawn", "wave", "waveclear"]);
 /** What the player's controls get while a conversation has the keys. */
 const NO_INPUT: ReadonlySet<Action> = new Set();
 
@@ -298,6 +337,7 @@ export interface WorldSave {
     flags: Record<string, Flag>;
     conversation: Conversation | undefined;
     lockTouching: string[];
+    waves: WavesState | undefined;
   };
 }
 
@@ -401,6 +441,12 @@ export class World {
   private current: { entity: Entity; hook: string } | undefined;
   /** True while a draw hook runs: the game can't be changed then. */
   private drawing = false;
+  /** The scene's waves (spawn.ts). */
+  readonly waveDefs: readonly WaveDef[];
+  private waves: WavesState | undefined;
+  private combat: CombatHost | undefined;
+  /** Prefabs combat has spawned, already checked: a bullet hell spawns hundreds a second. Not game state. */
+  private readonly checkedPrefabs = new Map<string, Record<string, Record<string, unknown>>>();
 
   constructor(scene: SceneDef, options: WorldOptions = {}) {
     this.dimensions = scene.world?.dimensions ?? 2;
@@ -430,6 +476,8 @@ export class World {
       gravity: this.gravity,
       emit: (event) => this.emit(event),
     };
+    this.waveDefs = scene.waves ?? [];
+    this.waves = createWaves(scene.waves);
     this.entities = [];
     for (const def of scene.entities) this.entities.push(this.createEntity(def));
     if (options.checkpoint !== undefined) this.startAtCheckpoint(options.checkpoint);
@@ -491,11 +539,15 @@ export class World {
     this.updateTopdown(input);
     this.updateScripts(input, pressed);
     if (this.over) return;
+    this.updateCombat();
+    if (this.over) return;
     this.updatePatrols();
     this.updateChases();
     this.updateTweens();
     this.physics.step(this.physicsHost);
     this.updateTouches();
+    if (this.over) return;
+    combatAfterPhysics(this.combatHost());
     if (this.over) return;
     this.updateCollectibles();
     this.updateItems();
@@ -525,7 +577,9 @@ export class World {
       }
       // A JSON copy, so later frames can't change an earlier snapshot.
       if (Object.keys(e.state).length > 0) entities[e.id]!.state = JSON.parse(JSON.stringify(e.state));
+      if (e.health) entities[e.id]!.health = e.health.current;
     }
+    const alive = aliveByTeam(this.entities);
     return {
       frame: this.frame,
       time: this.time,
@@ -537,6 +591,8 @@ export class World {
       ...(Object.keys(this.items).length > 0 ? { items: { ...this.items } } : {}),
       ...(Object.keys(this.flags).length > 0 ? { flags: { ...this.flags } } : {}),
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
+      ...(alive ? { alive } : {}),
+      ...(this.waves ? { wave: currentWave(this.waves) } : {}),
       entities,
     };
   }
@@ -580,6 +636,7 @@ export class World {
         flags: { ...this.flags },
         conversation: this.conversation ? { ...this.conversation } : undefined,
         lockTouching: [...this.lockTouching],
+        waves: copyWaves(this.waves),
       },
     };
   }
@@ -615,6 +672,7 @@ export class World {
     Object.assign(this.flags, s.flags);
     this.conversation = s.conversation ? { ...s.conversation } : undefined;
     this.lockTouching = new Set(s.lockTouching);
+    this.waves = copyWaves(s.waves);
   }
 
   private emit(event: EventPayload): void {
@@ -632,6 +690,8 @@ export class World {
 
   private createEntity(def: EntityDef): Entity {
     const entity = createEntity(def);
+    createCombat(entity, def.components, this.dimensions);
+    createSpawn(entity, def.components, this.dimensions);
     if (entity.chase && this.dimensions === 3) {
       // The defaults are pixels; a 3D world is in metres. A hunter left at 120 m/s would teleport.
       const given = (def.components.chase ?? {}) as Record<string, unknown>;
@@ -772,11 +832,11 @@ export class World {
     }
   }
 
-  /** An error caused by how a script used the API, reported against the running script. */
+  /** An error caused by how a script used the API, reported against the running script (or the scene, when no script runs). */
   private misuse(message: string): ScriptError {
     const running = this.current;
     return new ScriptError(
-      { src: running?.entity.script?.src ?? "?", entity: running?.entity.id ?? "?", hook: running?.hook ?? "?", frame: this.frame },
+      { src: running?.entity.script?.src ?? "scene", entity: running?.entity.id ?? "?", hook: running?.hook ?? "step", frame: this.frame },
       message,
     );
   }
@@ -907,6 +967,12 @@ export class World {
       get exists() {
         return !e.removed;
       },
+      get health() {
+        return e.health?.current;
+      },
+      get maxHealth() {
+        return e.health?.max;
+      },
       get state() {
         // A frozen copy while drawing, so a draw hook can't write game state by accident.
         return world.drawing ? Object.freeze({ ...e.state }) : e.state;
@@ -1029,7 +1095,8 @@ export class World {
       emit: (name, data) => {
         world.guard("world.emit");
         if (typeof name !== "string" || name === "") throw world.misuse("world.emit needs a non-empty event name.");
-        if ((EVENT_TYPES as readonly string[]).includes(name)) {
+        // The combat events (v1.0) were free names before: games that emit "hit" or "shoot" themselves keep working.
+        if ((EVENT_TYPES as readonly string[]).includes(name) && !COMBAT_EVENT_NAMES.has(name)) {
           throw world.misuse(`"${name}" is a built-in event and can't be emitted by scripts. Pick another name, e.g. "${name}-custom".`);
         }
         const by = world.current?.entity;
@@ -1104,6 +1171,23 @@ export class World {
           world.guard("world.physics.raw");
           return world.physics.raw?.((target) => (target && (typeof target === "string" || typeof target === "object") ? world.resolve(target as ScriptEntity | string) : undefined));
         },
+      },
+      damage: (target, amount, options = {}) => {
+        world.guard("world.damage");
+        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw world.misuse(`world.damage: the amount must be a number ≥ 0, got ${JSON.stringify(amount)}.`);
+        const e = world.resolve(target);
+        if (!e) return false;
+        return applyDamage(world.combatHost(), e, amount, world.current?.entity, { knockback: options.knockback });
+      },
+      heal: (target, amount) => {
+        world.guard("world.heal");
+        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw world.misuse(`world.heal: the amount must be a number ≥ 0, got ${JSON.stringify(amount)}.`);
+        const e = world.resolve(target);
+        if (e) heal(e, amount);
+      },
+      alive: (team) => aliveByTeam(world.entities)?.[team] ?? 0,
+      get wave() {
+        return currentWave(world.waves);
       },
       random: () => {
         world.guard("world.random (it advances the game's seed; use ctx.random in draw hooks)");
@@ -1232,6 +1316,84 @@ export class World {
     return grid;
   }
 
+  /** Combat and spawning before physics (combat.ts, spawn.ts): shooters, swings, projectiles, spawners, followers, waves. */
+  private updateCombat(): void {
+    const host = this.combatHost();
+    combatBeforePhysics(host);
+    spawnBeforePhysics(host);
+    if (this.waves) updateWaves(host, this.waveDefs, this.waves);
+  }
+
+  /** What combat.ts and spawn.ts may do to the world. */
+  private combatHost(): CombatHost {
+    if (this.combat) return this.combat;
+    const world = this;
+    this.combat = {
+      dimensions: this.dimensions,
+      width: this.width,
+      height: this.height,
+      gravity: this.gravity,
+      get frame() {
+        return world.frame;
+      },
+      get entities() {
+        return world.entities;
+      },
+      emit: (event) => world.emit(event),
+      remove: (e) => world.remove(e),
+      killPlayer: (e, cause) => world.kill(e, cause),
+      gameOver: (id, cause) => world.gameOver(id, cause),
+      win: (id) => {
+        if (world.won) return;
+        world.won = true;
+        world.emit({ type: "win", entity: id, goal: id, x: 0, y: 0 });
+      },
+      isPlayer,
+      overlaps: (a, b, margin) => world.physics.overlaps(a, b, margin),
+      raycast: (from, to, ignore) => world.physics.raycast(world.physicsHost, from, to, { ignore, sensors: true }),
+      spawn: (prefab, components, owner) => world.spawnPrefab(prefab, components, owner),
+      random: () => world.random(),
+      findPath: (from, to, size) =>
+        world.dimensions === 3 ? world.findPath3D(from, to, size, 1.8, defaultCell(size, true)) : findPath(world.navGrid(defaultCell(size, false), size / 2), from, to),
+      pointer: () => {
+        // Part B's pointer input; until a game has it, aim "pointer" falls back to facing.
+        const p = (world as unknown as { pointer?: { x?: unknown; y?: unknown; z?: unknown } }).pointer;
+        return p && typeof p.x === "number" && typeof p.y === "number" ? { x: p.x, y: p.y, ...(typeof p.z === "number" ? { z: p.z } : {}) } : undefined;
+      },
+      addScore: (points) => {
+        world.score += points;
+      },
+      held: (action) => world.scriptInput.held(action),
+      pressed: (action) => world.scriptInput.pressed(action),
+    };
+    return this.combat;
+  }
+
+  /** A prefab made into an entity by combat or a spawner, checked once per prefab, with components merged over it. */
+  private spawnPrefab(prefab: string, overrides: Record<string, Record<string, unknown>>, owner: string): Entity {
+    let base = this.checkedPrefabs.get(prefab);
+    if (!base) {
+      const def = this.prefabs[prefab];
+      if (!def) {
+        const names = Object.keys(this.prefabs);
+        throw this.misuse(`${owner} spawns prefab "${prefab}", which does not exist.${names.length > 0 ? ` Prefabs: ${names.join(", ")}.` : " Create prefabs/<name>.prefab.json."}`);
+      }
+      const { diagnostics } = validateScene(
+        { ...(this.dimensions === 3 ? { world: { dimensions: 3 } } : {}), prefabs: this.prefabs, entities: [{ id: prefab, components: mergeComponents(def.components, { transform: { x: 0, y: 0 } }) }] },
+        { spawnedPrefabs: false },
+      );
+      const errors = diagnostics.filter((d) => d.severity === "error" && d.code !== "E_GOAL_UNREACHABLE");
+      if (errors.length > 0) throw this.misuse(`prefab "${prefab}" (spawned by ${owner}) is invalid. ${errors.map((d) => `${d.path.replace("entities[0]", prefab)}: ${d.message}${d.fix ? ` Fix: ${d.fix}` : ""}`).join(" ")}`);
+      base = def.components;
+      this.checkedPrefabs.set(prefab, base);
+    }
+    let id = `${owner}-${++this.spawnCount}`;
+    while (this.get(id)) id = `${owner}-${++this.spawnCount}`;
+    const entity = this.createEntity({ id, components: mergeComponents(base, overrides) });
+    this.entities.push(entity);
+    return entity;
+  }
+
   private spawn(def: SpawnDef): ScriptEntity {
     if (typeof def !== "object" || def === null || (def.prefab === undefined && typeof def.components !== "object")) {
       throw this.misuse('world.spawn needs { components: { ... } } or { prefab: "name" }, e.g. { prefab: "bullet", components: { transform: { x: 0, y: 0 } } }.');
@@ -1288,7 +1450,7 @@ export class World {
     for (const e of this.entities) {
       const c = e.character;
       const b = e.body;
-      if (!c || !b) continue;
+      if (!c || !b || knocked(e)) continue;
       const dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       const dz = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
       // Diagonals walk at the same speed as straight lines.
@@ -1327,7 +1489,7 @@ export class World {
     for (const e of this.entities) {
       const t = e.topdown;
       const b = e.body;
-      if (!t || !b) continue;
+      if (!t || !b || knocked(e)) continue;
       let dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       let dy = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
       if (t.directions === "x") dy = 0;
@@ -1344,7 +1506,7 @@ export class World {
     for (const e of this.entities) {
       const p = e.platformer;
       const b = e.body;
-      if (!p || !b) continue;
+      if (!p || !b || knocked(e)) continue;
 
       const direction = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       b.vx = direction * p.speed;
@@ -1414,7 +1576,7 @@ export class World {
     for (const e of this.entities) {
       const c = e.chase;
       const b = e.body;
-      if (!c || !b || b.type === "static") continue;
+      if (!c || !b || b.type === "static" || knocked(e)) continue;
       const target = c.target === "player" ? this.entities.find(isPlayer) : this.get(c.target);
       const lose = c.lose > 0 ? c.lose : c.sight * 1.5;
       const range = c.mode === "hunt" ? lose : c.sight;
@@ -1568,7 +1730,7 @@ export class World {
     for (const e of this.entities) {
       const patrol = e.patrol;
       const b = e.body;
-      if (!patrol || !b) continue;
+      if (!patrol || !b || knocked(e)) continue;
       const axis = patrol.axis;
       const offset = axis === "x" ? e.transform.x - patrol.originX : axis === "z" ? e.transform.z - patrol.originZ : e.transform.y - patrol.originY;
       const current = axis === "x" ? b.vx : axis === "z" ? b.vz : b.vy;
@@ -1726,6 +1888,12 @@ export class World {
           this.emit({ type: "stomp", entity: player.id, enemy: hazard.id, score: hazard.hazard!.score, ...this.at(hazard) });
           continue;
         }
+        // A hazard with "damage" hurts a player with health instead of killing it (combat.ts; its invulnerable time spaces the hits).
+        if (hazard.hazard!.damage > 0 && player.health) {
+          applyDamage(this.combatHost(), player, hazard.hazard!.damage, hazard);
+          if (this.over || player.health.current <= 0) break;
+          continue;
+        }
         this.kill(player, hazard.id);
         break;
       }
@@ -1803,6 +1971,7 @@ export class World {
       p.bufferTimer = 0;
       p.jumping = false;
     }
+    restoreHealth(player);
   }
 }
 
