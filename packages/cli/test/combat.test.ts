@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -97,5 +97,19 @@ describe("the tools on combat", () => {
     assert.match(out, /nothing answers them: [^\n]*hit/);
     const clean = ludra("review", fixture("melee"), "--fast");
     assert.doesNotMatch(clean.out, /R_UNTESTED_WAVE|No passing test clears wave|Nothing can hurt/);
+  });
+});
+
+describe("custom events (v1.0)", () => {
+  test("an effect for an event a script fires is no typo; one nothing fires still is", () => {
+    const dir = copy("shmup");
+    editScene(dir, (scene) => {
+      scene.effects = { ...(scene.effects ?? {}), home: { shake: 2 }, hoverr: { shake: 1 } };
+    });
+    mkdirSync(join(dir, "scripts"), { recursive: true });
+    writeFileSync(join(dir, "scripts", "homing.ts"), 'import type { Script } from "@ludra/core";\nexport default { update({ world }) { if (world.frame === 5) world.emit("home"); } } satisfies Script;\n');
+    const { out } = ludra("check", dir);
+    assert.doesNotMatch(out, /effects\.home\b/);
+    assert.match(out, /effects\.hoverr/);
   });
 });

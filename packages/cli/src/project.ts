@@ -129,7 +129,8 @@ export function readScene(project: Project, scenePath: string = project.entryLab
     const own = (raw as { prefabs?: unknown }).prefabs;
     raw = { ...raw, prefabs: { ...files.prefabs, ...(own && typeof own === "object" ? own : {}) } };
   }
-  const { scene, diagnostics } = validateScene(raw);
+  const { scene, diagnostics: found } = validateScene(raw);
+  const diagnostics = withoutFiredCustomEvents(project, raw, found);
   diagnostics.unshift(...files.diagnostics);
   if (!scene) return { label, diagnostics };
 
@@ -267,6 +268,24 @@ function modelProblems(project: Project, scene: SceneDef): Diagnostic[] {
   }
   return diagnostics;
 }
+
+/**
+ * An effect keyed by a custom event that a script fires (world.emit("home")) or a button emits is no
+ * typo of a built-in one ("hover"): drop W_EVENT_LOOKS_LIKE_TYPO for it.
+ */
+function withoutFiredCustomEvents(project: Project, raw: unknown, diagnostics: Diagnostic[]): Diagnostic[] {
+  if (!diagnostics.some((d) => d.code === "W_EVENT_LOOKS_LIKE_TYPO")) return diagnostics;
+  const sceneText = JSON.stringify(raw);
+  const scripts = listFiles(project.dir, "scripts")
+    .filter((path) => /\.(ts|js)$/.test(path))
+    .map((path) => readFileSync(join(project.dir, path), "utf8"))
+    .join("\n");
+  const fired = (event: string) =>
+    sceneText.includes(`"emit":${JSON.stringify(event)}`) || ["\"", "'", "`"].some((q) => new RegExp(`emit\\(\\s*${q}${escapeRegExp(event)}${q}`).test(scripts));
+  return diagnostics.filter((d) => d.code !== "W_EVENT_LOOKS_LIKE_TYPO" || !fired(d.path.slice("effects.".length)));
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Files under a project folder, as project-relative paths with forward slashes. */
 function listFiles(dir: string, folder: string): string[] {

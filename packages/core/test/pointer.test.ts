@@ -281,3 +281,68 @@ describe("look input (for part C's mouse look)", () => {
     assert.equal(replayScene(SCENE, keys).result, "kept");
   });
 });
+
+describe("buttons after the game ends (v1.0)", () => {
+  const ENDED: SceneDef = {
+    entities: [
+      { id: "card", components: { transform: { x: 100, y: 100 }, sprite: { width: 40, height: 60 }, clickable: { drag: true } } },
+      { id: "again", components: { ui: { type: "button", anchor: "center", width: 160, height: 40, text: "Play again", goto: "scenes/duel.scene.json" } } },
+      { id: "quiet", components: { ui: { type: "button", anchor: "top-left", x: 10, y: 10, width: 100, height: 40, text: "Stats", emit: "stats" } } },
+    ],
+  };
+  const lost = (inputs: string) => {
+    const world = new World(ENDED);
+    world.step(InputScript.parse("").at(0));
+    (world as unknown as { lost: boolean }).lost = true;
+    const script = InputScript.parse(inputs);
+    for (let f = 0; f < script.totalFrames + 1; f++) world.step(script.at(f));
+    return world;
+  };
+
+  it("a button still clicks once the game is lost, and its goto moves on", () => {
+    const world = lost("click:screen:480,270");
+    assert.equal(world.exit, "scenes/duel.scene.json");
+    assert.equal(world.events.filter((e) => e.type === "click").length, 1);
+    assert.equal(lost("click:screen:40,30").events.filter((e) => e.type === "custom").length, 1);
+  });
+
+  it("nothing else answers: no drags, no clicks on the world", () => {
+    const world = lost("drag:100,100>300,300:0.2s");
+    assert.deepEqual([world.get("card")!.transform.x, world.get("card")!.transform.y], [100, 100]);
+    assert.equal(world.events.filter((e) => e.type === "drag" || e.type === "drop").length, 0);
+  });
+});
+
+describe("drop hook (v1.0)", () => {
+  const rules = {
+    drop({ self, world }, where) {
+      self.state.landed = `${where.on?.id ?? "nothing"} ${where.pile ?? "-"} from ${where.from ?? "-"}`;
+      if (where.pile === "table" && self.card!.rank > 5) world.deck(where.from!).put(self);
+    },
+  } satisfies import("../src/index.ts").Script;
+  const scene: SceneDef = {
+    entities: [
+      { id: "hand", components: { transform: { x: 100, y: 400 }, pile: { name: "hand", dx: 80 } } },
+      { id: "table", components: { transform: { x: 500, y: 150 }, pile: { name: "table", drop: true } } },
+      { id: "low", components: { transform: { x: 0, y: 0 }, card: { face: "3", rank: 3, pile: "hand" }, clickable: { drag: true }, script: { src: "card.ts" } } },
+      { id: "high", components: { transform: { x: 0, y: 0 }, card: { face: "9", rank: 9, pile: "hand" }, clickable: { drag: true }, script: { src: "card.ts" } } },
+    ],
+  };
+  const play = (card: string) => {
+    const world = new World(scene, { scripts: new Map([["card.ts", rules]]) });
+    world.step(new Set());
+    const { x, y } = world.get(card)!.transform;
+    const script = InputScript.parse(`drag:${x},${y}>500,150:0.2s`);
+    for (let f = 0; f < script.totalFrames + 1; f++) world.step(script.at(f));
+    return world;
+  };
+
+  it("runs on the dropped card with what it landed on; the script can refuse the move", () => {
+    const low = play("low");
+    assert.deepEqual(low.interaction.piles.table, ["low"]);
+    assert.equal(low.get("low")!.state.landed, "table table from hand");
+    const high = play("high");
+    assert.deepEqual(high.interaction.piles.table, []);
+    assert.ok(high.interaction.piles.hand!.includes("high"));
+  });
+});

@@ -62,6 +62,23 @@ export interface ScriptEntity {
   readonly card: { face: string; back: string; up: boolean; suit: string; rank: number; readonly pile: string; readonly order: number } | undefined;
   /** Its `ui` element (text, value, enabled, visible, color, background, image, max writable), or undefined. */
   readonly ui: { text: string; value: string; enabled: boolean; visible: boolean; color: string; background: string; image: string; max: number; readonly type: string } | undefined;
+  /**
+   * Its `shooter`, or undefined. Writable, for boss phases and power-ups: projectile (a prefab), rate, aim,
+   * trigger, target, range, offset, delay, damage, distance, hitscan and pattern.count / spread / spin.
+   * Read-only: shots (fired so far) and cooldown (frames until the next).
+   */
+  readonly shooter:
+    | { projectile: string; rate: number; aim: string | number; trigger: "" | "action" | "jump" | "always"; target: string; range: number; offset: number; delay: number; damage: number; distance: number; hitscan: boolean; readonly pattern: { count: number; spread: number; spin: number }; readonly shots: number; readonly cooldown: number }
+    | undefined;
+  /**
+   * Its `vehicle`, or undefined. Read: speed (forward, px/s or m/s), steer, drifting, driftTime, boostLeft, offTrack.
+   * Writable tuning: maxSpeed, accel, brake, reverse, drag, turn, grip, drift, boostSpeed, boostTime, boostsLeft, offroad, autoGas.
+   */
+  readonly vehicle:
+    | { maxSpeed: number; accel: number; brake: number; reverse: number; drag: number; turn: number; grip: number; drift: number; boostSpeed: number; boostTime: number; boostsLeft: number; offroad: number; autoGas: boolean; readonly speed: number; readonly steer: number; readonly drifting: boolean; readonly driftTime: number; readonly boostLeft: number; readonly offTrack: boolean }
+    | undefined;
+  /** Its `track` (read-only copy): points in driving order, loop, laps, width, every, winPlace, countdown. world.race has the racers. */
+  readonly track: { readonly points: readonly (readonly number[])[]; readonly loop: boolean; readonly laps: number; readonly width: number; readonly every: number; readonly winPlace: number; readonly countdown: number } | undefined;
   has(component: string): boolean;
   /** True when this entity overlaps or touches the other one. */
   touches(other: ScriptEntity | string): boolean;
@@ -443,6 +460,12 @@ export interface Script {
   /** Runs when the pointer clicks this entity (a `clickable` or a `ui` button), before `update`. */
   click?(ctx: ScriptContext): void;
   /**
+   * Runs when this entity, dragged by the pointer, is let go: `on` is what it landed on, `pile` the pile
+   * it was dropped on and `from` the pile it came from (cards). The engine has already moved it, so a rule
+   * that refuses the move puts it back: `if (!legal) world.deck(where.from!).put(self)`.
+   */
+  drop?(ctx: ScriptContext, where: { on: ScriptEntity | undefined; pile: string | undefined; from: string | undefined }): void;
+  /**
    * Paints this entity in world space, every rendered frame, right after its sprite
    * (or instead of one: an entity without a sprite is drawn only by this hook).
    * Order follows `sprite.layer` (0 without a sprite). Browser only; tests never call it.
@@ -470,7 +493,7 @@ export interface Script {
   render?(ctx: RenderContext): void;
 }
 
-export const SCRIPT_HOOKS = ["start", "update", "touch", "click", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
+export const SCRIPT_HOOKS = ["start", "update", "touch", "click", "drop", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
 
 /** Printed by `ludra components script`. Keep in sync with the interfaces above. */
 export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "import type" is allowed: scripts run without a bundler.
@@ -481,6 +504,7 @@ export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
     click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)
+    drop(ctx, { on, pile, from }) {}, // when this dragged entity is let go (already moved: put it back to refuse)
     draw(ctx) {},            // paint this entity in world space (browser only, every rendered frame)
     drawUI(ctx) {},          // paint screen-space UI; replaces the default HUD and win screen
     drawMenu(ctx) {},        // paint the pause / title menu yourself (ctx.menu: title, items, selected)
@@ -494,6 +518,9 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               state (object kept between frames, testable as "<id>.state.<key>");
               has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
               card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
+              shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
+              vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
+              track { points, loop, laps, width, ... } (read-only copy)
 ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
               selected, select(entities)   what clickable { select: true } things are selected (click or box)
               deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)

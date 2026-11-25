@@ -31,6 +31,8 @@ Rules:
 - Use `world.random()` (seeded) instead of `Math.random()`, and `world.time` instead of `Date`, so tests stay deterministic.
 - Keep data in `self.state` (or another entity's `state`, e.g. `player.state.hasKey`), not in module variables: module variables are shared by every entity using the script and survive restarts.
 - `touch` fires once when touching starts, including solids that only touch. For "while touching", use `self.touches(other)` in `update`.
+- `click` runs when the pointer clicks the entity, `drop(ctx, { on, pile, from })` when a dragged entity is let go (already moved: put it back to refuse the move).
+- A script can change its entity's components where it says so: `self.shooter` (rate, pattern, projectile: boss phases, power-ups), `self.vehicle` (speed and drift read, tuning written), `self.card`, `self.ui`; `self.track` reads a track's points.
 - Custom event names can drive `effects` too: `"effects": { "door-open": { "sound": "explosion", "shake": 6 } }`.
 - Scripts in `scripts/` load even if nothing uses them, so `world.spawn({ components: { ..., script: { src: "scripts/bullet.ts" } } })` works.
 - A script error names the file, entity, hook and frame. Fix the script and rerun.

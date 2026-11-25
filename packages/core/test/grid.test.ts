@@ -134,3 +134,24 @@ describe("touch buttons for grid games", () => {
     assert.deepEqual(actionsUsed([scene([{ id: "b", components: { ui: { type: "button" } } }])]), []);
   });
 });
+
+describe("grid next (v1.0)", () => {
+  it("a solved puzzle moves on to grid.next; a goal's own next wins over it", () => {
+    const sokoban = scene([mover("p", 1, 1, { player: true, push: true }), mover("c", 2, 1, { pushable: true }), { id: "t", components: { transform: at(4, 1), gridTarget: {} } }], {
+      grid: { cell, next: "scenes/level-2.scene.json" },
+    });
+    const solved = play(sokoban, "right:1f, wait:6f, right:1f, wait:6f");
+    assert.equal(solved.won, true);
+    assert.equal(solved.exit, "scenes/level-2.scene.json");
+    const plain = play(scene(sokoban.entities), "right:1f, wait:6f, right:1f, wait:6f");
+    assert.equal(plain.won, true);
+    assert.equal(plain.exit, undefined);
+    const maze = scene([mover("p", 1, 1, { player: true }), { id: "door", components: { transform: at(2, 1), goal: { next: "scenes/secret.scene.json" } } }], { grid: { cell, next: "scenes/level-2.scene.json" } });
+    assert.equal(play(maze, "right:1f, wait:6f").exit, "scenes/secret.scene.json");
+  });
+
+  it("check refuses a grid.next that isn't a scene path", () => {
+    const { diagnostics } = validateScene({ grid: { cell: 40, next: 3 }, entities: [] });
+    assert.ok(diagnostics.some((d) => d.code === "E_GRID" && d.path === "grid.next"));
+  });
+});

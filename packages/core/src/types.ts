@@ -103,7 +103,7 @@ export interface SceneDef {
   /** 3D only: the sky, fog and how light turns into pixels. */
   environment?: EnvironmentDef;
   /** A grid for gridMove things: `{ "cell": 40 }` (and x, y, columns, rows, undo). See `ludra components grid`. */
-  grid?: { cell?: number; x?: number; y?: number; columns?: number; rows?: number; undo?: "none" | "action" | "jump" };
+  grid?: { cell?: number; x?: number; y?: number; columns?: number; rows?: number; undo?: "none" | "action" | "jump"; next?: string };
   /** Turn by turn: the player moves, then every gridMove with ai steps. `{ "steps": 1, "wait": "action" }`. */
   turns?: { steps?: number; wait?: "none" | "action" | "jump" };
   /**

@@ -23,7 +23,7 @@ Start from `--template racing`: a top-down circuit, a car you drive, two opponen
 - A lap of 15 to 30 seconds, 3 laps: `solve` drives every frame of the race, so long races take minutes (give it `--time 10m`). Gates close enough together that a shortcut across the infield misses one.
 - Smooth tracks race well: square hairpins make drivers run wide (`review` says so).
 - Opponent `skill` 0.7 to 0.9 with `rubberBand` 0.1 to 0.2 for a close race. Keep drivers' `maxSpeed` at or below the player's: rubber-banding on faster cars makes races unwinnable.
-- Scripts can't read a track's points or a car's speed and drift state yet: keep a copy of the points in the script's `params`, and work speed out from `vx`/`vy`.
+- Scripts read `self.vehicle` (`speed`, `drifting`, `driftTime`, `boostLeft`, `offTrack`) and tune it (`maxSpeed`, `accel`, `turn`, `grip`, `boostsLeft`...: a mushroom, an oil slick); a track's points are `world.get("track").track.points`.
 - `effects` for `lap`, `boost` and `finish` fire for every racer. Feedback meant for the player goes in a hook that checks the event's entity.
 
 ## What makes it good

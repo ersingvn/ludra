@@ -42,10 +42,10 @@ function settle(world: ScriptWorld): boolean {
 /**
  * The level's rules and its whole interface.
  *
- * A grid puzzle is won by the grid itself once the last crate has glided onto its berth, but that
- * win doesn't lead anywhere. So on a level with params.next this script wins it once the last crate
- * has landed and come to rest, and moves on with world.goto. The
- * moves are added to flags.moves, which carries over to the next scene, for the final tally.
+ * A grid puzzle is won by the grid itself once the last crate has glided onto its berth, and
+ * "grid": { "next": ... } would move on by itself. This game also keeps a tally of moves across
+ * levels, so on a level with params.next this script wins first: once the last crate has landed and
+ * come to rest it adds the moves to flags.moves (carried to the next scene) and moves on with world.goto.
  *
  * params: level (number), title, idea (one line: what this level teaches), par (the solver's
  * shortest solution), next (the next scene, or "" on the last level).

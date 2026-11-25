@@ -578,3 +578,51 @@ describe("tools", () => {
     assert.ok(defaultChoices(platformer.get("p")!).some((c) => c.includes("action") && c.includes("right")));
   });
 });
+
+describe("scripts and shooters (v1.0)", () => {
+  test("world.spawn makes a prefab that fires its own prefab", () => {
+    const prefabs = { ...PREFABS, turret: { components: { body: { type: "kinematic", width: 20, height: 20 }, health: { max: 2 }, shooter: { projectile: "spark", rate: 4, aim: 90 } } } };
+    const maker: Script = { start: ({ world }) => void world.spawn({ prefab: "turret", components: { transform: { x: 320, y: 100 } } }) };
+    const s = arena([{ id: "maker", components: { transform: { x: 0, y: 0 }, script: { src: "maker.ts" } } }], { prefabs });
+    const w = run(s, "", 0.6, new Map([["maker.ts", maker]]));
+    assert.ok(events(w, "shoot").length >= 2);
+  });
+
+  test("a script changes its shooter: a boss's second phase", () => {
+    const phases: Script = {
+      update({ self }) {
+        if (self.health! <= 5 && self.shooter!.pattern.count === 1) {
+          self.shooter!.pattern.count = 5;
+          self.shooter!.pattern.spread = 90;
+          self.shooter!.rate = 2;
+        }
+      },
+    };
+    const boss = rock("boss", 320, 240, { max: 10 }, { shooter: { projectile: "spark", rate: 1, aim: 90 }, script: { src: "boss.ts" } });
+    const w = new World(arena([boss], { prefabs: PREFABS }), { scripts: new Map([["boss.ts", phases]]) });
+    simulate(w, InputScript.parse(""), 2);
+    const live = () => w.entities.filter((e) => e.projectile && !e.removed).length;
+    const before = live();
+    w.get("boss")!.health!.current = 5;
+    simulate(w, InputScript.parse(""), 70);
+    assert.equal(w.get("boss")!.shooter!.pattern.count, 5);
+    assert.equal(w.get("boss")!.shooter!.rate, 2);
+    assert.ok(live() >= before + 5, `${before} then ${live()}`);
+  });
+
+  test("bad shooter changes are refused with a reason", () => {
+    const bad = (change: (shooter: NonNullable<import("../src/index.ts").ScriptEntity["shooter"]>) => void): string => {
+      const s = arena([rock("boss", 320, 240, {}, { shooter: { projectile: "spark", rate: 1, aim: 90 }, script: { src: "b.ts" } })], { prefabs: PREFABS });
+      try {
+        run(s, "", 0.05, new Map([["b.ts", { start: ({ self }) => change(self.shooter!) } satisfies Script]]));
+      } catch (error) {
+        return String(error);
+      }
+      return "";
+    };
+    assert.match(bad((g) => (g.projectile = "missile")), /does not exist.*bolt/);
+    assert.match(bad((g) => ((g as { aim: unknown }).aim = "up")), /facing/);
+    assert.match(bad((g) => ((g as { shots: number }).shots = 3)), /can't be changed/);
+    assert.match(bad((g) => (g.rate = 0)), /above 0/);
+  });
+});

@@ -23,6 +23,8 @@ export interface GridDef {
   rows: number;
   /** A key that undoes the last move (puzzles), or none. */
   undo: "none" | "action" | "jump";
+  /** The scene a solved puzzle moves on to (like a goal's next), or "". */
+  next: string;
 }
 
 /** `"turns": {}`: the player moves, then every `ai` mover takes its steps, then the player again. */
@@ -87,6 +89,7 @@ export function resolveGrid(raw: Partial<GridDef> | undefined, world: { width: n
     columns: raw?.columns ?? Math.max(1, Math.floor((world.width - x) / cell)),
     rows: raw?.rows ?? Math.max(1, Math.floor((world.height - y) / cell)),
     undo: raw?.undo ?? "none",
+    next: raw?.next ?? "",
   };
 }
 
@@ -120,7 +123,8 @@ export interface GridHost {
   readonly state: GridState;
   get(id: string): Entity | undefined;
   event(type: "move" | "push" | "bump" | "undo" | "turn", entity: Entity | undefined, extra?: Record<string, unknown>): void;
-  win(by: Entity | undefined): void;
+  /** The puzzle is solved: `next` is the scene to move on to ("" for none). */
+  win(by: Entity | undefined, next: string): void;
   random(): number;
 }
 
@@ -443,8 +447,8 @@ function checkTargets(host: GridHost): void {
   if (targets.length === 0) {
     const player = host.entities.find((e) => isMover(e) && e.gridMove.player) as Mover | undefined;
     if (!player || gliding(player)) return;
-    const onGoal = host.entities.some((e) => e.goal && !e.removed && cellAt(grid, e.transform.x, e.transform.y).col === player.gridMove.col && cellAt(grid, e.transform.x, e.transform.y).row === player.gridMove.row);
-    if (onGoal) host.win(player);
+    const goal = host.entities.find((e) => e.goal && !e.removed && cellAt(grid, e.transform.x, e.transform.y).col === player.gridMove.col && cellAt(grid, e.transform.x, e.transform.y).row === player.gridMove.row);
+    if (goal) host.win(player, goal.goal!.next || grid.next);
     return;
   }
   const boxes = host.entities.filter((e) => isMover(e) && e.gridMove.pushable && !gliding(e)) as Mover[];
@@ -452,7 +456,7 @@ function checkTargets(host: GridHost): void {
     const { col, row } = cellAt(grid, t.transform.x, t.transform.y);
     return boxes.some((b) => b.gridMove.col === col && b.gridMove.row === row);
   });
-  if (covered) host.win(host.entities.find((e) => isMover(e) && e.gridMove.player));
+  if (covered) host.win(host.entities.find((e) => isMover(e) && e.gridMove.player), grid.next);
 }
 
 // ------------------------------------------------------------------ helpers scripts call
@@ -785,7 +789,7 @@ export function gridInputs(moves: readonly Action[], puzzle: GridPuzzle): string
 
 type Report = (code: string, path: string, message: string, fix?: string) => void;
 
-const GRID_FIELDS = ["cell", "x", "y", "columns", "rows", "undo"];
+const GRID_FIELDS = ["cell", "x", "y", "columns", "rows", "undo", "next"];
 const TURNS_FIELDS = ["steps", "wait"];
 const KEYS = ["none", "action", "jump"];
 
@@ -800,6 +804,7 @@ export function validateGridSettings(raw: Record<string, unknown>, error: Report
       if (g.cell !== undefined && !(number(g.cell, 1))) error("E_GRID", "grid.cell", `grid.cell is the cell size in px, a number of at least 1, got ${JSON.stringify(g.cell)}.`, 'Use "cell": 40.');
       for (const key of ["x", "y"]) if (g[key] !== undefined && !number(g[key], -Infinity)) error("E_GRID", `grid.${key}`, `grid.${key} must be a number (px), got ${JSON.stringify(g[key])}.`);
       for (const key of ["columns", "rows"]) if (g[key] !== undefined && !(Number.isInteger(g[key]) && (g[key] as number) >= 1)) error("E_GRID", `grid.${key}`, `grid.${key} must be a whole number of at least 1, got ${JSON.stringify(g[key])}.`, "Leave it out to fill the world.");
+      if (g.next !== undefined && (typeof g.next !== "string" || g.next === "")) error("E_GRID", "grid.next", `grid.next is the scene a solved puzzle moves on to, a path like "scenes/level2.scene.json", got ${JSON.stringify(g.next)}.`);
       if (g.undo !== undefined && !KEYS.includes(g.undo as string)) error("E_GRID", "grid.undo", `grid.undo must be one of ${KEYS.join(", ")}, got ${JSON.stringify(g.undo)}.`);
       for (const key of Object.keys(g)) if (!GRID_FIELDS.includes(key)) warn("W_UNKNOWN_FIELD", `grid.${key}`, `"${key}" is not a grid field.`, `Fields: ${GRID_FIELDS.join(", ")}.`);
     }
@@ -817,9 +822,10 @@ export function validateGridSettings(raw: Record<string, unknown>, error: Report
 
 /** `ludra components grid`: the scene's grid, turns, and what scripts and tools do with them. */
 export const GRID_REFERENCE = `Scene level (not components):
-  "grid": { "cell": 40, "x": 0, "y": 0, "columns": 24, "rows": 13, "undo": "action" }
+  "grid": { "cell": 40, "x": 0, "y": 0, "columns": 24, "rows": 13, "undo": "action", "next": "scenes/level2.scene.json" }
       cell: size in px; x, y: where cell (0, 0)'s top-left is; columns, rows: default to fill the world;
-      undo: a key ("action" or "jump") that takes back the last move, or "none" (default).
+      undo: a key ("action" or "jump") that takes back the last move, or "none" (default);
+      next: the scene a solved puzzle moves on to (a goal's own next wins when the player reaches it).
   "turns": { "steps": 1, "wait": "action" }
       Turn by turn: the player's move ends its turn, then every gridMove with ai takes "steps" steps.
       wait: a key that passes the turn. Scripts: world.turn, world.endTurn(). Event "turn".

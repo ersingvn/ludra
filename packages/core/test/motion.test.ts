@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { evaluateAssertion, InputScript, parseAssertion, simulate, validateScene, World, type SceneDef } from "../src/index.ts";
+import { evaluateAssertion, InputScript, parseAssertion, simulate, validateScene, World, type SceneDef, type Script } from "../src/index.ts";
 import { solveRace } from "../src/race.ts";
 import { gateIndices, pathShape, pointAlong } from "../src/track.ts";
 
@@ -453,5 +453,42 @@ describe("follow from where it stands", () => {
     simulate(w, InputScript.parse(""), 1);
     const c = w.get("c")!;
     assert.ok(Math.abs(c.transform.y - 1) < 1e-6 && c.transform.x === 0, `at ${c.transform.x}, ${c.transform.y}`);
+  });
+});
+
+describe("scripts read cars and tracks (v1.0)", () => {
+  test("a script reads its car's speed and the track's points, and tunes the car", () => {
+    const seen: Record<string, unknown> = {};
+    const tuner: Script = {
+      update({ self, world }) {
+        const car = self.vehicle!;
+        seen.speed = car.speed;
+        seen.drifting = car.drifting;
+        seen.off = car.offTrack;
+        seen.control = (car as unknown as Record<string, unknown>).control;
+        const track = world.get("loop")!.track!;
+        seen.points = track.points.length;
+        if (world.frame === 10) car.maxSpeed = 100;
+      },
+    };
+    const s = scene({
+      world: { width: 4000, height: 4000, gravity: 0 },
+      entities: [
+        { id: "loop", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [1000, 0], [1000, 1000], [0, 1000]], laps: 1 } } },
+        { id: "car", components: { transform: { x: 2000, y: 2000 }, body: { type: "dynamic", width: 28, height: 28 }, vehicle: { maxSpeed: 400 }, script: { src: "tuner.ts" } } },
+      ],
+    });
+    const w = new World(s, { scripts: new Map([["tuner.ts", tuner]]) });
+    simulate(w, InputScript.parse("up:3s"), 120);
+    assert.equal(seen.points, 4);
+    assert.equal(seen.drifting, false);
+    assert.equal(seen.control, undefined);
+    // Off the road, top speed is offroad (0.5) × the 100 the script set.
+    assert.equal(seen.off, true);
+    assert.ok((seen.speed as number) > 45 && (seen.speed as number) <= 51, String(seen.speed));
+    assert.throws(() => {
+      const w2 = new World(s, { scripts: new Map([["tuner.ts", { start: ({ self }) => void ((self.vehicle as unknown as { speed: number }).speed = 5) } satisfies Script]]) });
+      w2.step(InputScript.parse("").at(0));
+    }, /can't be changed/);
   });
 });

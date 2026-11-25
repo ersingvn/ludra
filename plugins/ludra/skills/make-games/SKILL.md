@@ -128,4 +128,4 @@ When a route is long or reactive (a breakout level, an arena, a race), run `solv
 
 ## Determinism
 
-Game state changes only in the simulation: components, and scripts' `start`, `update`, `touch` and `click` hooks. Use `world.random()` (seeded) instead of `Math.random()`, `world.time` instead of `Date`, and keep data in `self.state`, not in module variables. Draw, sound and render hooks only paint and play. That is what makes `solve`, `fuzz`, tests and replays prove the real game.
+Game state changes only in the simulation: components, and scripts' `start`, `update`, `touch`, `click` and `drop` hooks. Use `world.random()` (seeded) instead of `Math.random()`, `world.time` instead of `Date`, and keep data in `self.state`, not in module variables. Draw, sound and render hooks only paint and play. That is what makes `solve`, `fuzz`, tests and replays prove the real game.

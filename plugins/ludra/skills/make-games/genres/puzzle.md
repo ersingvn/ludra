@@ -10,7 +10,7 @@ Start from `--template puzzle`: a push puzzle on a grid, with undo, a solver-pro
   - Crate: `"gridMove": { "pushable": true }`.
   - Target: `"gridTarget": {}`. When every target holds a pushable mover, the level is won.
 - **Ice**: `"slide": true` keeps a mover going until something stops it. `solve` can't search a level that mixes sliding and non-sliding pushables yet: keep each level one or the other.
-- **More levels**: a grid win doesn't follow a `goal`'s `next`. A script that sees every target filled calls `world.goto` for the next level (the `puzzle` template's `rules.ts` shows how).
+- **More levels**: `"grid": { "cell": 40, "next": "scenes/level-2.scene.json" }` moves on once the puzzle is solved (a `goal`'s own `next` wins when the player reaches it). The `puzzle` template's `rules.ts` wins and moves on itself, because it also carries a move tally to the next level.
 - **Undo**: `"undo": "action"` takes back a move, and `world.undo()` from a script. R restarts.
 - **Match-3 and falling blocks** are scripts on top of the grid: `world.grid.matches(3)` returns runs of the same `gridMove.kind`, `world.grid.fall()` drops things with a kind down each column, `world.grid.fullRows()` finds full rows, and `world.grid.swap(a, b)`, `place`, `move`, `at`, `free` change and read the board. A swap by drag uses `clickable` (`genres/cards.md`).
 

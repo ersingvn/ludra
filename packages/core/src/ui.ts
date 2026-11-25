@@ -191,19 +191,46 @@ export interface InteractionHost {
   event(type: "click" | "hover" | "drag" | "drop" | "select" | "command" | "deal", entity: Entity | undefined, extra?: Record<string, unknown>): void;
   /** Runs the clicked entity's script `click` hook, if it has one. */
   clicked(entity: Entity): void;
+  /** Runs the dropped entity's script `drop` hook, if it has one, after the engine has placed it. */
+  dropped(entity: Entity, on: Entity | undefined, pile: string | undefined, from: string | undefined): void;
   /** A button's `emit` and `goto`. */
   custom(name: string, entity: Entity): void;
   goto(scene: string, entity: Entity): void;
   random(): number;
 }
 
-/** Clicks, hovers, drags, drops and selection for this frame, after the pointer has moved. */
-export function updateInteraction(host: InteractionHost): void {
+/**
+ * Clicks, hovers, drags, drops and selection for this frame, after the pointer has moved.
+ * `buttonsOnly`: once the game is won or lost, only `ui` buttons still answer ("Play again", "Menu").
+ */
+export function updateInteraction(host: InteractionHost, buttonsOnly = false): void {
   const p = host.pointer;
   const s = host.state;
   if (!p.present) return;
   const target = p.over === undefined ? undefined : host.get(p.over);
-  const working = target && interactive(target) ? target : undefined;
+  const working = target && interactive(target) && (!buttonsOnly || (target as Thing).ui?.type === "button") ? target : undefined;
+  if (buttonsOnly) {
+    // A drag under way when the game ended is dropped where it began.
+    if (s.dragging) {
+      const dragged = host.get(s.dragging);
+      if (dragged && !dragged.card) {
+        dragged.transform.x = s.fromX;
+        dragged.transform.y = s.fromY;
+      }
+      s.dragging = undefined;
+    }
+    s.box = undefined;
+    if (working?.id !== s.hover) {
+      s.hover = working?.id;
+      if (working) host.event("hover", working);
+    }
+    if (p.pressed) s.pressOn = working?.id;
+    if (p.released) {
+      if (working && s.pressOn === working.id) click(host, working);
+      s.pressOn = undefined;
+    }
+    return;
+  }
 
   if (working?.id !== s.hover) {
     s.hover = working?.id;
@@ -303,6 +330,7 @@ function drop(host: InteractionHost, id: string): void {
     const full = pile?.pile && pile.pile.max > 0 && (s.piles[pileName!]?.length ?? 0) >= pile.pile.max;
     if (pileName !== undefined && pileName !== from && pile?.pile?.drop && !full) moveCard(host, id, pileName);
     layoutPiles(host.entities, s);
+    host.dropped(e, under, pileName, from);
     return;
   }
   const c = e.clickable!;
@@ -314,6 +342,7 @@ function drop(host: InteractionHost, id: string): void {
     e.transform.x = Math.round(e.transform.x / c.snap) * c.snap;
     e.transform.y = Math.round(e.transform.y / c.snap) * c.snap;
   }
+  host.dropped(e, under, pileName, undefined);
 }
 
 // ------------------------------------------------------------------ cards and piles

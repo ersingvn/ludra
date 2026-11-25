@@ -693,7 +693,11 @@ export class World {
     this.previousInput = new Set(input);
     this.frame++;
     this.updatePointer(input);
-    if (this.over) return;
+    if (this.over) {
+      // Won or lost, buttons still answer: "Play again", "Next level", "Menu".
+      if (this.exit === undefined) updateInteraction(this.interactionHost(), true);
+      return;
+    }
     updateInteraction(this.interactionHost());
     if (this.over) return;
 
@@ -888,9 +892,10 @@ export class World {
       },
       get: (id) => world.get(id),
       event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: 0, y: 0 }), ...extra } as EventPayload),
-      win: (by) => {
+      win: (by, next) => {
         if (world.won) return;
         world.won = true;
+        if (next) world.exit = next;
         world.emit({ type: "win", entity: by?.id ?? "grid", goal: "grid", ...(by ? world.at(by) : { x: 0, y: 0 }) });
       },
       random: () => world.random(),
@@ -980,6 +985,9 @@ export class World {
       event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: world.pointer.x, y: world.pointer.y }), ...extra } as EventPayload),
       clicked: (entity) => {
         if (entity.script?.module.click) world.callHook(entity, "click");
+      },
+      dropped: (entity, on, pile, from) => {
+        if (entity.script?.module.drop && !entity.removed) world.callHook(entity, "drop", { on: on ? world.handle(on) : undefined, pile, from });
       },
       custom: (name, entity) => world.emit({ type: "custom", name, entity: entity.id, x: world.pointer.x, y: world.pointer.y }),
       goto: (scene, entity) => {
@@ -1150,12 +1158,12 @@ export class World {
     }
   }
 
-  private callHook(entity: Entity, hook: "start" | "update" | "touch" | "click", other?: ScriptEntity): void {
+  private callHook(entity: Entity, hook: "start" | "update" | "touch" | "click" | "drop", other?: ScriptEntity | { on: ScriptEntity | undefined; pile: string | undefined; from: string | undefined }): void {
     const script = entity.script!;
     const fn = script.module[hook];
     if (!fn) return;
     const ctx: ScriptContext = { self: this.handle(entity), world: this.api(), input: this.scriptInput, params: script.params, dt: FIXED_DT };
-    this.run(entity, hook, () => (fn as (ctx: ScriptContext, other?: ScriptEntity) => void).call(script.module, ctx, other));
+    this.run(entity, hook, () => (fn as (ctx: ScriptContext, other?: unknown) => void).call(script.module, ctx, other));
   }
 
   /**
@@ -1386,6 +1394,41 @@ export class World {
       get ui() {
         return e.ui ? world.componentView(e.ui, { text: "string", value: "string", enabled: "boolean", visible: "boolean", color: "string", background: "string", image: "string", max: "number" }, "ui") : undefined;
       },
+      get shooter() {
+        if (!e.shooter) return undefined;
+        return world.componentView(
+          e.shooter,
+          { projectile: "string", rate: "number", aim: "string|number", trigger: "string", target: "string", range: "number", offset: "number", delay: "number", damage: "number", distance: "number", hitscan: "boolean" },
+          "shooter",
+          {
+            nested: { pattern: { count: "number", spread: "number", spin: "number" } },
+            check: (key, value) => {
+              if (key === "projectile" && !world.prefabs[value as string]) {
+                const names = Object.keys(world.prefabs);
+                return `shooter.projectile: prefab "${String(value)}" does not exist.${names.length > 0 ? ` Prefabs: ${names.join(", ")}.` : ""}`;
+              }
+              if (key === "trigger" && !["", "action", "jump", "always"].includes(value as string)) return 'shooter.trigger must be "", "action", "jump" or "always".';
+              if (key === "aim" && typeof value === "string" && !["facing", "pointer", "stick", "target"].includes(value)) return 'shooter.aim must be "facing", "pointer", "stick", "target" or degrees.';
+              if (key === "rate" && (value as number) <= 0) return "shooter.rate must be above 0.";
+              return undefined;
+            },
+          },
+        );
+      },
+      get vehicle() {
+        if (!e.vehicle) return undefined;
+        return world.componentView(
+          e.vehicle,
+          { maxSpeed: "number", accel: "number", brake: "number", reverse: "number", drag: "number", turn: "number", grip: "number", drift: "number", boostSpeed: "number", boostTime: "number", boostsLeft: "number", offroad: "number", autoGas: "boolean" },
+          "vehicle",
+          { hidden: ["control"] },
+        );
+      },
+      get track() {
+        if (!e.track) return undefined;
+        const t = e.track;
+        return Object.freeze({ points: t.points.map((p) => Object.freeze([...p])), loop: t.loop, laps: t.laps, width: t.width, every: t.every, winPlace: t.winPlace, countdown: t.countdown });
+      },
       has(component: string) {
         return component === "transform" || (component in e && (e as unknown as Record<string, unknown>)[component] !== undefined);
       },
@@ -1399,14 +1442,32 @@ export class World {
   }
 
   /** A component as scripts see it: every field readable, the listed ones writable (with their type checked), none while drawing. */
-  private componentView<T extends object>(component: T, writable: Record<string, "string" | "number" | "boolean">, name: string): T {
+  private componentView<T extends object>(
+    component: T,
+    writable: Record<string, string>,
+    name: string,
+    options: { nested?: Record<string, Record<string, string>>; check?: (key: string, value: unknown) => string | undefined; hidden?: string[] } = {},
+  ): T {
     const world = this;
     return new Proxy(component, {
+      get(target, key) {
+        const value = (target as Record<string | symbol, unknown>)[key];
+        if (typeof key !== "string") return value;
+        if (options.hidden?.includes(key)) return undefined;
+        const nested = options.nested?.[key];
+        if (nested && typeof value === "object" && value !== null) return world.componentView(value, nested, `${name}.${key}`);
+        // Arrays and objects come out as copies, so they can't be changed behind the checks.
+        if (typeof value === "object" && value !== null) return structuredClone(value);
+        return value;
+      },
       set(target, key, value) {
         world.guard(`Setting ${name}.${String(key)}`);
         const type = typeof key === "string" ? writable[key] : undefined;
         if (!type) throw world.misuse(`${name}.${String(key)} can't be changed by scripts. These can: ${Object.keys(writable).join(", ")}.`);
-        if (typeof value !== type || (type === "number" && !Number.isFinite(value))) throw world.misuse(`${name}.${String(key)} must be a ${type}, got ${JSON.stringify(value)}.`);
+        const types = type.split("|");
+        if (!types.includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) throw world.misuse(`${name}.${String(key)} must be a ${types.join(" or ")}, got ${JSON.stringify(value)}.`);
+        const problem = options.check?.(key as string, value);
+        if (problem) throw world.misuse(problem);
         (target as Record<string, unknown>)[key as string] = value;
         return true;
       },
@@ -1925,7 +1986,10 @@ export class World {
     }
     const id = def.id ?? `${this.current?.entity.id ?? "spawned"}-${++this.spawnCount}`;
     if (this.get(id)) throw this.misuse(`world.spawn: an entity with id "${id}" already exists. Leave id out to get a unique one.`);
-    const { diagnostics } = validateScene({ entities: [{ id, components }] });
+    const { diagnostics } = validateScene(
+      { ...(this.dimensions === 3 ? { world: { dimensions: 3 } } : {}), prefabs: this.prefabs, entities: [{ id, components }] },
+      { spawnedPrefabs: false },
+    );
     const errors = diagnostics.filter((d) => d.severity === "error" && d.code !== "E_GOAL_UNREACHABLE");
     if (errors.length > 0) {
       const details = errors.map((d) => `${d.path.replace("entities[0]", id)}: ${d.message}${d.fix ? ` Fix: ${d.fix}` : ""}`);
