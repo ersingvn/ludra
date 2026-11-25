@@ -160,24 +160,38 @@ export default {
     g.lineWidth = width * 0.35;
     g.stroke();
 
-    // Kerbs: red and white blocks on both edges wherever the road bends.
+    // Kerbs: red and white strips along both edges wherever the road bends.
+    g.lineCap = "butt";
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        if (Math.max(Math.abs(turn[i]!), Math.abs(turn[j]!)) < 8) continue;
+        const [x1, y1] = pts[i]!;
+        if (!seen(x1, y1)) continue;
+        const [x2, y2] = pts[j]!;
+        const [d1x, d1y] = dir[i]!;
+        const [d2x, d2y] = dir[j]!;
+        const off = half - 4;
+        g.beginPath();
+        g.moveTo(x1 - d1y * side * off, y1 + d1x * side * off);
+        g.lineTo(x2 - d2y * side * off, y2 + d2x * side * off);
+        g.lineWidth = 12;
+        g.strokeStyle = "#fff7e6";
+        g.setLineDash([]);
+        g.stroke();
+        g.strokeStyle = "#e63946";
+        g.setLineDash([16, 16]);
+        g.lineDashOffset = 0;
+        g.stroke();
+      }
+    }
+    g.setLineDash([]);
+    g.lineCap = "round";
     for (let i = 0; i < n; i++) {
       if (Math.abs(turn[i]!) < 9) continue;
       const [x, y] = pts[i]!;
       if (!seen(x, y)) continue;
       const [dx, dy] = dir[i]!;
-      for (const side of [-1, 1]) {
-        for (let k = -2; k <= 2; k++) {
-          const cx = x + dx * k * 18 + -dy * side * (half - 2);
-          const cy = y + dy * k * 18 + dx * side * (half - 2);
-          g.save();
-          g.translate(cx, cy);
-          g.rotate(Math.atan2(dy, dx));
-          g.fillStyle = (i * 5 + k) % 2 === 0 ? "#e63946" : "#fff7e6";
-          g.fillRect(-9, -6, 18, 12);
-          g.restore();
-        }
-      }
       // A chevron board on the outside of the sharper bends, pointing the way.
       if (Math.abs(turn[i]!) > 16 && i % 2 === 0) {
         const out = turn[i]! > 0 ? -1 : 1;
@@ -384,8 +398,9 @@ export default {
     panel(g, 20, 18, 190, 104);
     if (me) {
       label(g, String(me.place), 34, 84, 64, me.place === 1 ? GOLD : CREAM);
-      label(g, ordinal(me.place), 34 + g.measureText(String(me.place)).width + 6, 52, 22, me.place === 1 ? GOLD : CREAM);
-      label(g, `/${race.racers.length}`, 34 + g.measureText(String(me.place)).width + 8, 84, 18, "rgba(255, 247, 230, 0.6)", TEXT);
+      const big = g.measureText(String(me.place)).width;
+      label(g, ordinal(me.place), 34 + big + 6, 52, 22, me.place === 1 ? GOLD : CREAM);
+      label(g, `OF ${race.racers.length}`, 34 + big + 8, 84, 15, "rgba(255, 247, 230, 0.6)", TEXT);
       g.textAlign = "right";
       label(g, "LAP", 196, 46, 14, "rgba(255, 247, 230, 0.6)", TEXT);
       label(g, `${Math.min(race.laps, me.lap + 1)}/${race.laps}`, 196, 82, 32, CREAM);
@@ -434,7 +449,7 @@ export default {
       const ox = 30;
       const oy = H - 30 - mh;
       panel(g, ox - 14, oy - 14, mw + 28, mh + 28);
-      const at = (x: number, y: number): Point => [ox + (x - box.minX) * scale, oy + (y - box.minY) * scale];
+      const at = (x: number, y: number): Point => [ox + Math.max(-8, Math.min(mw + 8, (x - box.minX) * scale)), oy + Math.max(-8, Math.min(mh + 8, (y - box.minY) * scale))];
       g.beginPath();
       pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(...at(x, y)) : g.lineTo(...at(x, y))));
       g.closePath();

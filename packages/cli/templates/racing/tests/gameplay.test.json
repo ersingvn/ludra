@@ -1,0 +1,30 @@
+{
+  "tests": [
+    {
+      "name": "nobody moves before the lights go out",
+      "inputs": "up:2.9s",
+      "duration": "2.9s",
+      "assert": ["player.x == 870", "vega.x == 1050", "juno.x == 930", "race.player.lap == 0"]
+    },
+    {
+      "name": "the opponents race three clean laps without the player",
+      "duration": "90s",
+      "assert": ["race.vega.finished == true", "race.rook.finished == true", "race.juno.finished == true", "race.vega.lap == 3", "race.vega.best < 27", "race.player.lap == 0", "won == false"]
+    },
+    {
+      "name": "jump fires a boost",
+      "inputs": "wait:3s, up:3s, jump:0.1s, up:1s",
+      "assert": ["events.boost == 1"]
+    },
+    {
+      "name": "a long drift through the first bend ends in a mini-turbo",
+      "inputs": "wait:3s, up:5.5s, up+right+action:1.3s, up:1s",
+      "assert": ["events.boost == 1", "race.player.lap == 0"]
+    },
+    {
+      "name": "a short drift gives nothing",
+      "inputs": "wait:3s, up:5.5s, up+right+action:0.4s, up:1s",
+      "assert": ["events.boost == 0"]
+    }
+  ]
+}
