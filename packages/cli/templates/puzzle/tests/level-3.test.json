@@ -4,13 +4,33 @@
       "name": "the aurora shelf: the solver's shortest route (30 moves) fills all three berths",
       "scene": "scenes/level-3.scene.json",
       "inputs": "left:1f, wait:51f, up:1f, wait:51f, up:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, up:1f, wait:51f, up:1f, wait:51f, left:1f, wait:51f, left:1f, wait:51f, up:1f, wait:51f, left:1f, wait:51f, down:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, right:1f, wait:51f, up:1f, wait:51f, left:1f, wait:51f, left:1f, wait:51f, down:1f, wait:51f, down:1f, wait:51f, down:1f, wait:51f, left:1f, wait:51f, left:1f, wait:51f, left:1f, wait:51f, up:1f, wait:51f, left:1f, wait:51f, down:1f, wait:51f",
-      "assert": ["won == true", "deaths == 0", "moves == 30", "events.berthed >= 3", "rules.state.left == 0"]
+      "assert": [
+        "won == true",
+        "deaths == 0",
+        "moves == 30",
+        "events.berthed >= 3",
+        "rules.state.left == 0"
+      ]
     },
     {
       "name": "the quickest way to get stuck, and undo walks it back",
       "scene": "scenes/level-3.scene.json",
       "inputs": "up:1f, wait:51f, up:1f, wait:51f, left:1f, wait:51f, up:1f, wait:51f, right:1f, wait:51f, action:1f, wait:6f, action:1f, wait:6f, action:1f, wait:6f, action:1f, wait:6f, action:1f, wait:6f",
-      "assert": ["moves == 0", "events.undo == 5", "won == false"]
+      "assert": [
+        "moves == 0",
+        "events.undo == 5",
+        "won == false"
+      ]
+    },
+    {
+      "name": "walking into the shore thuds and costs no move",
+      "scene": "scenes/level-3.scene.json",
+      "inputs": "down:1f, wait:6f",
+      "assert": [
+        "moves == 0",
+        "events.thud == 1",
+        "events.bump == 0"
+      ]
     }
   ]
 }

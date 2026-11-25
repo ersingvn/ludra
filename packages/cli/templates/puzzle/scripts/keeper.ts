@@ -19,7 +19,7 @@ export default {
     const cell = grid.cellOf(self)!;
     const center = grid.center(cell.col, cell.row);
     const standing = self.x === center.x && self.y === center.y;
-    if (standing && moves === self.state.moves) {
+    if (standing && moves === Number(self.state.moves ?? 0)) {
       for (const d of DIRECTIONS) {
         if (input.pressed(d.action) && grid.wall(cell.col + d.dx, cell.row + d.dy)) world.emit("thud", { dx: d.dx, dy: d.dy });
       }
