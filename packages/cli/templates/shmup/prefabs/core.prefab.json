@@ -1,0 +1,8 @@
+{
+  "description": "An aurora core: drifts toward the ship. Each one gives the ship a wing pod (two at most), then heals.",
+  "components": {
+    "body": { "type": "kinematic", "width": 18, "height": 18, "sensor": true },
+    "item": { "name": "core" },
+    "script": { "src": "scripts/core.ts", "params": { "speed": 150 } }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "The boss: the Aurora Warden. boss.ts gives it a new cannon at two thirds and one third of its health.",
+  "components": {
+    "body": { "type": "kinematic", "width": 96, "height": 56, "sensor": true },
+    "health": { "max": 160, "score": 1000 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "follow": { "speed": 45, "end": "loop" },
+    "script": { "src": "scripts/boss.ts" }
+  }
+}

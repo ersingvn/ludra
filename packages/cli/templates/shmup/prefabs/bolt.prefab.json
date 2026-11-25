@@ -1,0 +1,9 @@
+{
+  "description": "The ship's shot: a fast ice-blue lance, gone at the first thing it hits.",
+  "components": {
+    "body": { "type": "kinematic", "width": 4, "height": 16, "sensor": true },
+    "projectile": { "speed": 760, "life": 1 },
+    "damage": { "amount": 1, "to": ["enemy"] },
+    "script": { "src": "scripts/bullet.ts", "params": { "color": "#9ff7ff", "length": 18, "width": 3 } }
+  }
+}

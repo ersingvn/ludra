@@ -1,0 +1,9 @@
+{
+  "description": "An enemy shot aimed at the ship: a small hot-magenta orb, slow enough to read and dodge.",
+  "components": {
+    "body": { "type": "kinematic", "width": 8, "height": 8, "sensor": true },
+    "projectile": { "speed": 170, "life": 5 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "script": { "src": "scripts/bullet.ts", "params": { "color": "#ff3d7f", "orb": 5 } }
+  }
+}

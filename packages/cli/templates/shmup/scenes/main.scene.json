@@ -1,0 +1,844 @@
+{
+  "name": "Aurora Lancer",
+  "world": {
+    "width": 480,
+    "height": 640,
+    "gravity": 0,
+    "background": "#070b1f",
+    "lives": 3
+  },
+  "fonts": {
+    "Audiowide": "google"
+  },
+  "postfx": {
+    "shader": "shaders/aurora.frag",
+    "uniforms": {
+      "bloom": 1.5,
+      "grade": 0.6,
+      "vignette": 0.8,
+      "grain": 0.03
+    }
+  },
+  "effects": {
+    "shoot": {
+      "sound": "lance"
+    },
+    "hit": {
+      "sound": "tink",
+      "particles": {
+        "count": 5,
+        "color": "#fff4d6",
+        "speed": 140,
+        "life": 0.2,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "dead": {
+      "sound": "burst"
+    },
+    "spawn": {
+      "sound": "warp"
+    },
+    "wave": {
+      "sound": "horn"
+    },
+    "waveclear": {
+      "sound": "clear"
+    },
+    "pickup": {
+      "sound": "chime",
+      "particles": {
+        "count": 20,
+        "color": "#3cf0b4",
+        "speed": 160,
+        "life": 0.5,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "powerup": {
+      "sound": "wings",
+      "shake": 2
+    },
+    "phase": {
+      "sound": "roar",
+      "particles": {
+        "count": 40,
+        "color": "#ff3d7f",
+        "speed": 260,
+        "life": 0.8,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "die": {
+      "sound": "crash",
+      "shake": 10,
+      "particles": {
+        "count": 40,
+        "color": "#ffd36e",
+        "speed": 240,
+        "life": 0.9,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "gameover": {
+      "sound": "fall",
+      "shake": 6
+    },
+    "win": {
+      "sound": "fanfare",
+      "shake": 4,
+      "particles": {
+        "count": 90,
+        "color": "#3cf0b4",
+        "speed": 300,
+        "life": 1.6,
+        "size": 4,
+        "gravity": 0
+      }
+    }
+  },
+  "sounds": {
+    "lance": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 1400,
+          "to": 900,
+          "duration": 0.05,
+          "volume": 0.025
+        }
+      ],
+      "vary": 0.06
+    },
+    "tink": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 2200,
+          "to": 1600,
+          "duration": 0.06,
+          "volume": 0.06
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 5000,
+          "to": 3000,
+          "duration": 0.04,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.15
+    },
+    "burst": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 300,
+          "to": 50,
+          "duration": 0.3,
+          "volume": 0.08
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 3000,
+          "to": 200,
+          "duration": 0.4,
+          "volume": 0.22
+        }
+      ],
+      "vary": 0.12
+    },
+    "warp": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 200,
+          "to": 600,
+          "duration": 0.12,
+          "volume": 0.025
+        }
+      ],
+      "vary": 0.2
+    },
+    "horn": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 147,
+          "duration": 0.5,
+          "volume": 0.07,
+          "attack": 0.05
+        },
+        {
+          "wave": "sawtooth",
+          "from": 220,
+          "start": 0.15,
+          "duration": 0.5,
+          "volume": 0.06,
+          "attack": 0.05
+        },
+        {
+          "wave": "triangle",
+          "from": 294,
+          "start": 0.3,
+          "duration": 0.7,
+          "volume": 0.08,
+          "attack": 0.05
+        }
+      ]
+    },
+    "clear": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 587,
+          "duration": 0.12,
+          "volume": 0.08
+        },
+        {
+          "wave": "triangle",
+          "from": 880,
+          "start": 0.1,
+          "duration": 0.25,
+          "volume": 0.08
+        }
+      ]
+    },
+    "chime": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 1175,
+          "duration": 0.3,
+          "volume": 0.1
+        },
+        {
+          "wave": "sine",
+          "from": 1760,
+          "start": 0.06,
+          "duration": 0.4,
+          "volume": 0.07
+        },
+        {
+          "wave": "triangle",
+          "from": 2349,
+          "start": 0.12,
+          "duration": 0.5,
+          "volume": 0.04
+        }
+      ]
+    },
+    "wings": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 294,
+          "to": 587,
+          "duration": 0.25,
+          "volume": 0.05
+        },
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 880,
+          "start": 0.1,
+          "duration": 0.35,
+          "volume": 0.07
+        }
+      ],
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 1500,
+          "to": 6000,
+          "duration": 0.35,
+          "volume": 0.05
+        }
+      ]
+    },
+    "roar": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 90,
+          "to": 60,
+          "duration": 0.9,
+          "volume": 0.12,
+          "attack": 0.05
+        },
+        {
+          "wave": "square",
+          "from": 93,
+          "to": 58,
+          "duration": 0.9,
+          "volume": 0.06
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 900,
+          "to": 200,
+          "duration": 0.9,
+          "volume": 0.18
+        }
+      ]
+    },
+    "crash": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 500,
+          "to": 40,
+          "duration": 0.7,
+          "volume": 0.14
+        }
+      ],
+      "noise": [
+        {
+          "from": 4000,
+          "to": 100,
+          "duration": 0.8,
+          "volume": 0.3
+        }
+      ]
+    },
+    "fall": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 587,
+          "to": 293,
+          "duration": 0.5,
+          "volume": 0.1
+        },
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 147,
+          "start": 0.4,
+          "duration": 0.9,
+          "volume": 0.1
+        }
+      ]
+    },
+    "fanfare": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 294,
+          "duration": 0.14,
+          "volume": 0.07
+        },
+        {
+          "wave": "square",
+          "from": 440,
+          "start": 0.12,
+          "duration": 0.14,
+          "volume": 0.07
+        },
+        {
+          "wave": "square",
+          "from": 587,
+          "start": 0.24,
+          "duration": 0.14,
+          "volume": 0.07
+        },
+        {
+          "wave": "triangle",
+          "from": 698,
+          "start": 0.36,
+          "duration": 0.2,
+          "volume": 0.09
+        },
+        {
+          "wave": "triangle",
+          "from": 880,
+          "start": 0.5,
+          "duration": 0.9,
+          "volume": 0.09
+        },
+        {
+          "wave": "sine",
+          "from": 1175,
+          "start": 0.5,
+          "duration": 0.9,
+          "volume": 0.05
+        }
+      ]
+    }
+  },
+  "music": {
+    "tempo": 138,
+    "steps": 4,
+    "volume": 0.9,
+    "tracks": [
+      {
+        "wave": "square",
+        "volume": 0.05,
+        "decay": 0.4,
+        "filter": 2400,
+        "notes": "D4 F4 A4 D5 A4 F4 D4 F4 D4 F4 A4 D5 A4 F4 D4 A4 | Bb3 D4 F4 Bb4 F4 D4 Bb3 D4 Bb3 D4 F4 Bb4 F4 D4 Bb3 F4 | C4 E4 G4 C5 G4 E4 C4 E4 C4 E4 G4 C5 G4 E4 C4 G4 | A3 C#4 E4 A4 E4 C#4 A3 C#4 A3 C#4 E4 A4 E4 C#4 A3 E4"
+      },
+      {
+        "wave": "sawtooth",
+        "volume": 0.16,
+        "decay": 0.5,
+        "filter": 480,
+        "notes": "D2 - D2 D3 D2 - D2 D3 D2 - D2 D3 D2 - D3 - | Bb1 - Bb1 Bb2 Bb1 - Bb1 Bb2 Bb1 - Bb1 Bb2 Bb1 - Bb2 - | C2 - C2 C3 C2 - C2 C3 C2 - C2 C3 C2 - C3 - | A1 - A1 A2 A1 - A1 A2 A1 - A1 A2 A1 - A2 -"
+      },
+      {
+        "wave": "triangle",
+        "volume": 0.11,
+        "decay": 0.9,
+        "attack": 0.02,
+        "notes": "A5 ~ ~ ~ ~ ~ G5 ~ F5 ~ ~ ~ E5 ~ D5 ~ | F5 ~ ~ ~ ~ ~ E5 ~ D5 ~ ~ ~ C5 ~ Bb4 ~ | E5 ~ ~ ~ ~ ~ D5 ~ C5 ~ ~ ~ D5 ~ E5 ~ | C#5 ~ ~ ~ ~ ~ ~ ~ E5 ~ ~ ~ A5 ~ ~ ~"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.06,
+        "decay": 1,
+        "attack": 0.3,
+        "notes": "D4+F4+A4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ | Bb3+D4+F4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ | C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ | A3+C#4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.32,
+        "decay": 0.5,
+        "filter": 110,
+        "notes": "X - - - x - - - X - - - x - x -"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.18,
+        "decay": 0.25,
+        "filter": 2400,
+        "notes": "- - - - x - - - - - - - x - - x"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.05,
+        "decay": 0.1,
+        "filter": 9000,
+        "notes": "x - x x x - x - x - x x x - x x"
+      }
+    ]
+  },
+  "waves": [
+    {
+      "name": "Darts",
+      "spawn": [
+        {
+          "prefab": "dart",
+          "count": 5,
+          "every": 0.4,
+          "delay": 1.5,
+          "x": 40,
+          "y": -20,
+          "path": [
+            [
+              440,
+              360
+            ],
+            [
+              600,
+              520
+            ]
+          ]
+        },
+        {
+          "prefab": "dart",
+          "count": 5,
+          "every": 0.4,
+          "delay": 4,
+          "x": 440,
+          "y": -20,
+          "path": [
+            [
+              40,
+              360
+            ],
+            [
+              -120,
+              520
+            ]
+          ]
+        },
+        {
+          "prefab": "carrier",
+          "delay": 6.5,
+          "x": 240,
+          "y": -30,
+          "path": [
+            [
+              240,
+              720
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Swallows",
+      "delay": 2,
+      "spawn": [
+        {
+          "prefab": "swallow",
+          "count": 4,
+          "every": 0.6,
+          "x": -20,
+          "y": 80,
+          "path": [
+            [
+              240,
+              240
+            ],
+            [
+              420,
+              160
+            ],
+            [
+              530,
+              40
+            ]
+          ]
+        },
+        {
+          "prefab": "swallow",
+          "count": 4,
+          "every": 0.6,
+          "delay": 3,
+          "x": 500,
+          "y": 80,
+          "path": [
+            [
+              240,
+              240
+            ],
+            [
+              60,
+              160
+            ],
+            [
+              -50,
+              40
+            ]
+          ]
+        },
+        {
+          "prefab": "carrier",
+          "delay": 6,
+          "x": 240,
+          "y": -30,
+          "path": [
+            [
+              240,
+              720
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Lanterns",
+      "delay": 2,
+      "spawn": [
+        {
+          "prefab": "lantern",
+          "count": 2,
+          "every": 2.5,
+          "x": 240,
+          "y": -40,
+          "path": [
+            [
+              240,
+              140
+            ],
+            [
+              110,
+              170
+            ],
+            [
+              370,
+              170
+            ]
+          ]
+        },
+        {
+          "prefab": "dart",
+          "count": 6,
+          "every": 0.5,
+          "delay": 4,
+          "x": 40,
+          "y": -20,
+          "path": [
+            [
+              440,
+              380
+            ],
+            [
+              600,
+              540
+            ]
+          ]
+        },
+        {
+          "prefab": "carrier",
+          "delay": 7,
+          "x": 240,
+          "y": -30,
+          "path": [
+            [
+              240,
+              720
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aurora Warden",
+      "delay": 3,
+      "spawn": [
+        {
+          "prefab": "warden",
+          "x": 240,
+          "y": -80,
+          "path": [
+            [
+              240,
+              130
+            ],
+            [
+              170,
+              145
+            ],
+            [
+              310,
+              145
+            ]
+          ]
+        }
+      ],
+      "win": true
+    }
+  ],
+  "entities": [
+    {
+      "id": "backdrop",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": 320
+        },
+        "script": {
+          "src": "scripts/backdrop.ts"
+        }
+      }
+    },
+    {
+      "id": "ship",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": 560
+        },
+        "body": {
+          "type": "kinematic",
+          "width": 10,
+          "height": 12
+        },
+        "topdown": {
+          "speed": 250
+        },
+        "health": {
+          "max": 3,
+          "invulnerable": 1.2
+        },
+        "shooter": {
+          "projectile": "bolt",
+          "rate": 10,
+          "aim": -90
+        },
+        "script": {
+          "src": "scripts/ship.ts"
+        }
+      }
+    },
+    {
+      "id": "pod-left",
+      "components": {
+        "transform": {
+          "x": 214,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "needle",
+          "rate": 6,
+          "aim": -90,
+          "trigger": "action",
+          "range": 900
+        },
+        "script": {
+          "src": "scripts/pod.ts",
+          "params": {
+            "ship": "ship",
+            "side": -1,
+            "rank": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "pod-right",
+      "components": {
+        "transform": {
+          "x": 266,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "needle",
+          "rate": 6,
+          "aim": -90,
+          "trigger": "action",
+          "range": 900
+        },
+        "script": {
+          "src": "scripts/pod.ts",
+          "params": {
+            "ship": "ship",
+            "side": 1,
+            "rank": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "cannon-bloom",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "petal",
+          "rate": 0.7,
+          "aim": 90,
+          "pattern": {
+            "count": 14,
+            "spread": 360,
+            "spin": 25
+          },
+          "range": 900,
+          "target": "player"
+        },
+        "script": {
+          "src": "scripts/cannon.ts",
+          "params": {
+            "phase": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "cannon-spiral",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "petal",
+          "rate": 5,
+          "aim": 90,
+          "pattern": {
+            "count": 3,
+            "spread": 360,
+            "spin": 110
+          },
+          "range": 900,
+          "target": "player"
+        },
+        "script": {
+          "src": "scripts/cannon.ts",
+          "params": {
+            "phase": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "cannon-storm",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "petal",
+          "rate": 0.9,
+          "aim": 90,
+          "pattern": {
+            "count": 20,
+            "spread": 360,
+            "spin": -40
+          },
+          "range": 900,
+          "target": "player"
+        },
+        "script": {
+          "src": "scripts/cannon.ts",
+          "params": {
+            "phase": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "cannon-fan",
+      "components": {
+        "transform": {
+          "x": 240,
+          "y": -5000
+        },
+        "shooter": {
+          "projectile": "spark",
+          "rate": 0.6,
+          "aim": "target",
+          "pattern": {
+            "count": 5,
+            "spread": 50
+          },
+          "range": 900,
+          "target": "player"
+        },
+        "script": {
+          "src": "scripts/cannon.ts",
+          "params": {
+            "phase": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "hud",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "script": {
+          "src": "scripts/hud.ts"
+        }
+      }
+    }
+  ]
+}
