@@ -28,7 +28,7 @@ export default {
       g.ellipse(cx, cy, 150, 82, 0, 0, Math.PI * 2);
       g.stroke();
       g.setLineDash([]);
-      if (pile.size === 0) {
+      if (pile.size === 0 && !world.pointer.down) {
         g.font = "700 15px Cinzel, serif";
         g.textAlign = "center";
         g.textBaseline = "middle";

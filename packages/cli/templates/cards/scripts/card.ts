@@ -16,6 +16,10 @@ const POWER: Record<string, number> = { Ember: 6, Flare: 13, Lantern: 22, Veil: 
 
 type G = CanvasRenderingContext2D;
 
+/** The card size in the scene (card.width, card.height). */
+const W = 84;
+const H = 118;
+
 function icon(g: G, face: string, color: string, time: number): void {
   g.save();
   g.fillStyle = color;
@@ -102,23 +106,27 @@ function face(g: G, c: { face: string; suit: string; rank: number }, w: number, 
   g.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 6);
   g.stroke();
   // A wash of the kind's color behind the icon.
-  const wash = g.createRadialGradient(0, -6, 2, 0, -6, 30);
+  const wash = g.createRadialGradient(0, -12, 2, 0, -12, 30);
   wash.addColorStop(0, `${kind.color}55`);
   wash.addColorStop(1, `${kind.color}00`);
   g.fillStyle = wash;
-  g.fillRect(-w / 2, -h / 2, w, h);
+  g.beginPath();
+  g.arc(0, -12, 30, 0, Math.PI * 2);
+  g.fill();
   g.save();
-  g.translate(0, -6);
+  g.translate(0, -12);
   icon(g, c.face, kind.color, time);
   g.restore();
   // Name.
   g.fillStyle = "#2a1d3f";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.font = "700 12px Cinzel, serif";
-  g.fillText(c.face.toUpperCase(), 6, -h / 2 + 16);
-  // Effect.
   g.font = "700 13px Cinzel, serif";
+  g.fillText(c.face.toUpperCase(), 0, h / 2 - 37, w - 12);
+  g.fillStyle = "rgba(42, 29, 63, 0.35)";
+  g.fillRect(-w / 2 + 16, h / 2 - 28, w - 32, 1);
+  // Effect.
+  g.font = "700 12px Cinzel, serif";
   g.fillStyle = kind.color === "#e8b64c" ? "#8a5a12" : kind.color === "#6fd3c7" ? "#1f6e66" : "#a8321f";
   g.fillText(kind.line(POWER[c.face] ?? 0), 0, h / 2 - 18);
   // Cost gem.
@@ -207,16 +215,23 @@ export default {
     g.fillStyle = `rgba(0, 0, 0, ${lift > 0 ? 0.32 : 0.22})`;
     g.filter = "blur(4px)";
     g.beginPath();
-    g.roundRect(-c.width / 2 + 3, -c.height / 2 + 4 + lift * 0.7, c.width, c.height, 8);
+    g.roundRect(-W / 2 + 3, -H / 2 + 4 + lift * 0.7, W, H, 8);
     g.fill();
     g.restore();
-    if (playable) {
-      g.shadowColor = "rgba(232, 182, 76, 0.9)";
-      g.shadowBlur = 10 + Math.sin(time * 3) * 4;
-    }
     g.scale(Math.max(0.04, squash), 1);
-    if (showUp) face(g, c, c.width, c.height, time, playable);
-    else back(g, c.width, c.height, time);
+    if (playable) {
+      // A halo behind a card you can afford now.
+      g.save();
+      g.shadowColor = "rgba(232, 182, 76, 0.9)";
+      g.shadowBlur = 12 + Math.sin(time * 3) * 5;
+      g.fillStyle = "#e8b64c";
+      g.beginPath();
+      g.roundRect(-W / 2, -H / 2, W, H, 8);
+      g.fill();
+      g.restore();
+    }
+    if (showUp) face(g, c, W, H, time, playable);
+    else back(g, W, H, time);
     g.restore();
   },
 } satisfies Script;
