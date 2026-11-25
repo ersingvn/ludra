@@ -15,6 +15,7 @@ Start from `--template shmup`: a ship, enemy waves, a boss with a bullet pattern
 - **Aim**: `"aim": -90` (straight up), `"facing"` (where it moves), `"pointer"` (the mouse or a finger), `"stick"`, `"target"` (the nearest thing it can hurt; enemies aim at the player this way).
 - **Patterns**: `"pattern": { "count": 12, "spread": 360, "spin": 40 }` fires a ring that spirals. A fan is `"count": 5, "spread": 60`. Bullet hell is patterns layered on patterns.
 - **Enemies**: `health` (with `score` for points and `drop` for a power-up), `damage` so ramming hurts, and a `shooter` with `range` or `delay`. They walk a `follow` path (`"path": [[240, 700]]` or a track's id), dive, or sit still.
+- **Spawning from scripts**: `world.spawn({ prefab })` works for plain prefabs. For things that fire their own prefabs, place them in the scene instead.
 - **Waves**: the scene's `"waves"` list sends groups of enemies, each with `count`, `every`, a position or `from` an entity, an `area` to scatter in and a `path`. `"win": true` on the last wave (the boss) wins the level when it is cleared. Events `wave` and `waveclear`.
 - **Teams**: `health.team` (players are `"player"`, everything else `"enemy"` by default). Damage never hurts its own team unless `to` names it.
 
@@ -29,13 +30,13 @@ Start from `--template shmup`: a ship, enemy waves, a boss with a bullet pattern
 
 - Player bullets fast (600 to 900 px/s), enemy bullets slow enough to read and dodge (120 to 220 px/s).
 - The player's hitbox smaller than its sprite. Enemy bullets visible against every background.
-- A wave every 10 to 20 seconds, a breather before the boss, a boss with phases (a script switches its `shooter` pattern by its `self.health`).
+- A wave every 10 to 20 seconds, a breather before the boss, a boss with phases. Scripts can't change a `shooter`'s fields yet, so give each phase its own cannon: an entity with its own `shooter` and pattern, kept out of `range` (or parked off screen) until the boss's script, reading `self.health`, moves it into place. The `shmup` template does this.
 
 ## What makes it good
 
 - **Readable danger.** Bullets in one warning color, with a glow, on a calm background. Never hide a bullet behind an effect.
 - **Every hit felt.** `hit`, `dead` and `shoot` need sound and feedback, and `review` says so: a flash on the hit enemy, sparks, a short shake, and a satisfying explosion on `dead`.
-- **Power curve.** Drops that upgrade the gun (a script that raises `rate` or widens the pattern on `pickup`).
+- **Power curve.** Drops that upgrade the gun: extra cannons (wing pods) that a script moves next to the ship on `pickup`, each with its own `shooter`.
 
 ## Proof
 

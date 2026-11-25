@@ -30,7 +30,7 @@ Start from `--template cards`: a deck, a hand, a table, a Deal button, cards you
 
 ## Variants
 
-- **Solitaire**: piles for the stock, the waste, the foundations and the tableau; a script checks each `drop` against the rules (rank and suit) and puts illegal moves back with `put`.
+- **Solitaire**: piles for the stock, the waste, the foundations and the tableau; rules are checked in a script. There is no drop hook, so the script remembers each card's pile every frame and, when a card turns up somewhere the rules don't allow, puts it back with `world.deck(pile).put(card)`. Only one card follows a drag, so moving a run of cards (Klondike, Spider) needs a script that moves the cards above it after the drop.
 - **Deckbuilder**: a draw pile, a hand, a discard pile and an energy `bar`; cards' `rank` is their cost; playing a card is a drop on the table or an enemy, and a script applies its effect (`world.damage`, `world.heal`, flags). End turn is a button.
 - **Board games** (chess, checkers, ludo): pieces with `clickable` `"drag": true` and `snap` to the board's cells, or a scene `grid` (`genres/puzzle.md`); a script validates moves and plays the opponent.
 
@@ -44,4 +44,6 @@ Start from `--template cards`: a deck, a hand, a table, a Deal button, cards you
 
 - Tests that click and drag: `"pile.hand == 3"`, `"pile.table == 1"`, `"events.drop == 1"`, `"won == true"`.
 - `fuzz` plays random clicks and drags and reports crashes.
+- The template's entry scene is its title: `play`, `fuzz` and `solve` the game itself with `--scene scenes/duel.scene.json`.
+- Once a game is won or lost, buttons stop answering; R restarts.
 - Screen positions in tests assume the 960 × 540 view; read where a ui element sits from its anchor and offset.
