@@ -32,7 +32,7 @@ export default {
     g.save();
     g.globalCompositeOperation = "lighter";
     const light = g.createRadialGradient(self.x, self.y, 4, self.x, self.y, 70);
-    light.addColorStop(0, "rgba(255, 183, 3, 0.22)");
+    light.addColorStop(0, "rgba(255, 183, 3, 0.1)");
     light.addColorStop(1, "rgba(255, 183, 3, 0)");
     g.fillStyle = light;
     g.fillRect(self.x - 70, self.y - 70, 140, 140);

@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
   <!-- Blue harbour rock under snow, variant 3: light from the top, darker toward the bottom. -->
-  <rect x="0" y="0" width="48" height="48" fill="#468faf"/>
-  <rect x="0" y="36" width="48" height="12" fill="#1b4965" opacity="0.55"/>
-  <path d="M12 26 L22 24 L26 32 M36 18 L40 26" stroke="#1b4965" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 18 L44 18" stroke="#6fb3d2" stroke-width="3" opacity="0.6"/>
+  <rect x="0" y="0" width="48" height="48" fill="#24506b"/>
+  <rect x="0" y="36" width="48" height="12" fill="#12304a" opacity="0.55"/>
+  <path d="M12 26 L22 24 L26 32 M36 18 L40 26" stroke="#12304a" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 18 L44 18" stroke="#3d7494" stroke-width="3" opacity="0.6"/>
   <path d="M0 8 Q10 6 18 10 Q26 4 34 9 Q42 6 48 10 L48 15 Q30 13 22 16 Q10 13 0 15 Z" fill="#f1faee"/>
   <path d="M0 8 Q10 6 18 10 Q26 4 34 9 Q42 6 48 10" stroke="#ffffff" stroke-width="1.5" fill="none"/>
-  <rect x="0" y="0" width="48" height="48" fill="none" stroke="#1b4965" stroke-width="1"/>
+  <rect x="0" y="0" width="48" height="48" fill="none" stroke="#12304a" stroke-width="1"/>
 </svg>
