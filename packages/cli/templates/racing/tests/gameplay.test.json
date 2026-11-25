@@ -8,8 +8,8 @@
     },
     {
       "name": "the opponents race three clean laps without the player",
-      "duration": "90s",
-      "assert": ["race.vega.finished == true", "race.rook.finished == true", "race.juno.finished == true", "race.vega.lap == 3", "race.vega.best < 27", "race.player.lap == 0", "won == false"]
+      "duration": "80s",
+      "assert": ["race.vega.finished == true", "race.rook.finished == true", "race.juno.finished == true", "race.vega.lap == 3", "race.vega.best < 24", "race.player.lap == 0", "won == false"]
     },
     {
       "name": "jump fires a boost",

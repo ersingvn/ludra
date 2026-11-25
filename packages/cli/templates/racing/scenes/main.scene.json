@@ -37,6 +37,7 @@
       "shake": 6
     },
     "finish": {
+      "sound": "flag",
       "particles": {
         "count": 24,
         "color": "#fff7e6",
@@ -48,6 +49,28 @@
     }
   },
   "sounds": {
+    "flag": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 900,
+          "to": 2400,
+          "duration": 0.7,
+          "volume": 0.1,
+          "attack": 0.05
+        }
+      ],
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 660,
+          "to": 990,
+          "duration": 0.3,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.1
+    },
     "beep": {
       "tones": [
         {
@@ -419,7 +442,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 440,
+          "maxSpeed": 480,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -429,7 +452,7 @@
           "offroad": 0.45
         },
         "driver": {
-          "skill": 0.86,
+          "skill": 0.9,
           "rubberBand": 0.12
         },
         "script": {
@@ -456,7 +479,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 440,
+          "maxSpeed": 470,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -466,7 +489,7 @@
           "offroad": 0.45
         },
         "driver": {
-          "skill": 0.78,
+          "skill": 0.84,
           "rubberBand": 0.12
         },
         "script": {
@@ -493,7 +516,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 440,
+          "maxSpeed": 460,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -503,7 +526,7 @@
           "offroad": 0.45
         },
         "driver": {
-          "skill": 0.7,
+          "skill": 0.76,
           "rubberBand": 0.12
         },
         "script": {
