@@ -29,7 +29,8 @@ Decide the look in `game.md` first, and make it this game's own: what comes with
 
 - **The points live in two places**: `track.points` (the race) and `params.points` of the circuit's script (the painting), because a script can't read another component. Change both together, and `width` / `every` too.
 - Keep corners smooth: lay many points through a bend (this circuit has one every 90 px) and raise `every` so gates stay ~270 px apart, close enough that a shortcut across the infield misses one.
-- After changing the track or the cars, run `npx @ludra/cli solve`: it drives the best line it can find, prints its lap times and the route as a test. Paste the route into `tests/` (the "wins the race" test) and update the lap-time bounds.
+- After changing the track or the cars, run `npx @ludra/cli solve --time 10m` (three laps take it about six minutes): it drives the best line it can find, prints its lap times and the route as a test. Paste the route into `tests/` (the "best line" test) and update the lap-time bounds.
+- The tests prove the race from both ends: the solver's line (drifting all the way, laps ~18 s) wins easily, and a clean line on gas and steering alone (laps ~21 s, no drift or boost presses, so `review` can check it leaves a person room) still wins narrowly, while a slower clean line (~22.5 s) finishes behind and loses. Opponents lap in 23.7 to 25.2 s. Keep that ladder when you tune: drifting well should be the difference between a close race and a clear win.
 - Opponents: `skill` 0.7 to 0.9 and `rubberBand` 0.1 to 0.2 keep races close. `review` runs the race with nobody at your wheel and says if a driver gets stuck.
 
 ## Loop
