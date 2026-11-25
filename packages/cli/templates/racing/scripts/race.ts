@@ -122,6 +122,11 @@ function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 }
 
 export default {
+  /** Remembers when the lights go out, so the HUD can time the running lap. */
+  update({ self, world }) {
+    if (self.state.start === undefined && world.race) self.state.start = world.time + world.race.countdown;
+  },
+
   draw({ g, params, world, local, time, view, recent, burst }) {
     const geo = geometry(local, params, world.width, world.height);
     const { pts, dir, turn } = geo;
@@ -348,7 +353,7 @@ export default {
     }
   },
 
-  drawUI({ g, params, world, view, time, local, recent }) {
+  drawUI({ g, self, params, world, view, time, recent }) {
     const race = world.race;
     if (!race) return;
     const id = params.player as string;
@@ -358,8 +363,7 @@ export default {
     const car = world.get(id) as Car | undefined;
     const W = view.width;
     const H = view.height;
-    local.startAt ??= time + race.countdown;
-    const startAt = local.startAt as number;
+    const startAt = (self.state.start as number | undefined) ?? 0;
     const speed = car ? Math.hypot(car.vx, car.vy) : 0;
     const maxSpeed = params.maxSpeed as number;
     const boosts = recent("boost", 1e9).filter((b) => b.entity === id);
