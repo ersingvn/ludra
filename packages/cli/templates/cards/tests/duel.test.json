@@ -1,0 +1,82 @@
+{
+  "tests": [
+    {
+      "name": "Deal deals five cards from the shuffled deck into the hand",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s",
+      "assert": ["pile.hand == 5", "pile.deck == 7", "rules.state.dealt == true", "events.deal == 5", "events.click == 1"]
+    },
+    {
+      "name": "Deal works once a turn",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, click:screen:99,490, wait:0.2s",
+      "assert": ["pile.hand == 5", "pile.deck == 7"]
+    },
+    {
+      "name": "a card dragged into the lantern is played: it costs light and burns the Moth",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s",
+      "assert": ["pile.altar == 1", "pile.hand == 4", "rules.state.energy == 0", "rules.state.foe == 34", "events.scorch == 1", "events.drag == 1", "events.drop == 1"]
+    },
+    {
+      "name": "a click on a card in the hand plays it too",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, click:480,452, wait:0.2s",
+      "assert": ["pile.altar == 1", "rules.state.played == 1", "events.kindle == 1", "pile.hand == 6"]
+    },
+    {
+      "name": "a card you can't afford goes back to its place in the hand",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s",
+      "assert": ["pile.altar == 1", "pile.hand == 4", "rules.state.energy == 0", "rules.state.foe == 34", "events.refuse == 1"]
+    },
+    {
+      "name": "the deck's top card can't be played: it goes back to the deck",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "drag:90,300>450,290:0.3s, wait:0.2s",
+      "assert": ["pile.deck == 12", "pile.altar == 0", "events.refuse == 1", "events.drop == 1"]
+    },
+    {
+      "name": "a card dropped on nothing goes back to the hand",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:320,452>820,140:0.3s, wait:0.2s",
+      "assert": ["pile.hand == 5", "pile.altar == 0", "rules.state.energy == 3", "events.drop == 1"]
+    },
+    {
+      "name": "End turn: the cards burn to ashes, the Moth bites as it warned, and a new turn begins",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s",
+      "assert": ["rules.state.hp == 23", "rules.state.foe == 34", "rules.state.turn == 2", "rules.state.energy == 3", "pile.discard == 8", "pile.hand == 0", "events.endturn == 1", "events.moth-bite == 1"]
+    },
+    {
+      "name": "the Moth's shell soaks up the next fire",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s, click:screen:99,490, wait:0.2s, drag:640,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s",
+      "assert": ["rules.state.foeBlock == 6", "events.cocoon == 1", "events.reshuffle == 1", "rules.state.foe == 15"]
+    },
+    {
+      "name": "a Veil shields you from the bite",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s, click:screen:99,490, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s",
+      "assert": ["events.shield-up == 1", "rules.state.hp == 23", "rules.state.turn == 3"]
+    },
+    {
+      "name": "the Moth is banished in three turns without a scratch too deep",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:480,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s, click:screen:99,490, wait:0.2s, drag:640,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, drag:320,452>450,290:0.3s, wait:0.2s, click:screen:861,490, wait:1s, click:screen:99,490, wait:0.2s, drag:560,452>450,290:0.3s, wait:0.3s",
+      "assert": ["won == true", "deaths == 0", "rules.state.foe == 0", "rules.state.hp == 18", "rules.state.turn == 3"]
+    },
+    {
+      "name": "doing nothing lets the lantern go out",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:861,490, wait:1s, click:screen:861,490, wait:1s, click:screen:861,490, wait:1s, click:screen:861,490, wait:1s, click:screen:861,490, wait:1s",
+      "assert": ["lost == true", "rules.state.hp == 0", "events.gameover == 1", "events.moth-bite == 5"]
+    },
+    {
+      "name": "Restart starts the duel again",
+      "scene": "scenes/duel.scene.json",
+      "inputs": "click:screen:99,490, wait:0.2s, click:screen:880,40, wait:0.2s",
+      "assert": ["events.goto == 1", "events.click == 2"]
+    }
+  ]
+}
