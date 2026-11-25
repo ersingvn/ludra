@@ -164,10 +164,10 @@ export default {
     if (time < 3 && !world.won) {
       g.globalAlpha = Math.min(1, 3 - time);
       g.textAlign = "center";
-      glowText(g, "AURORA LANCER", view.width / 2, view.height * 0.3, 32, "#ffd36e");
+      glowText(g, "AURORA LANCER", view.width / 2, view.height * 0.2, 32, "#ffd36e");
       g.font = `11px ${FONT}`;
       g.fillStyle = "#9ff7ff";
-      g.fillText(view.touch ? "DRAG TO FLY  ·  HOLD TO FIRE" : "ARROWS FLY  ·  HOLD X TO FIRE", view.width / 2, view.height * 0.3 + 28);
+      g.fillText(view.touch ? "DRAG TO FLY  ·  HOLD TO FIRE" : "ARROWS FLY  ·  HOLD X TO FIRE", view.width / 2, view.height * 0.2 + 28);
       g.globalAlpha = 1;
     }
     g.textAlign = "center";
