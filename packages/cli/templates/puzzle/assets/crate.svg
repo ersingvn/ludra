@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- A wooden cargo crate: lit from the top left, darker at the bottom. -->
+  <rect x="4" y="6" width="40" height="38" rx="4" fill="#0d1b2a" opacity="0.4"/>
+  <rect x="4" y="4" width="40" height="38" rx="4" fill="#c8733a" stroke="#5a2a10" stroke-width="2.5"/>
+  <rect x="6" y="5.5" width="36" height="5" rx="2" fill="#e8955a"/>
+  <rect x="6" y="34" width="36" height="6" rx="2" fill="#9c5228"/>
+  <path d="M9 10 L39 36 M39 10 L9 36" stroke="#5a2a10" stroke-width="4" stroke-linecap="round"/>
+  <path d="M9 10 L39 36 M39 10 L9 36" stroke="#e0a96d" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="7.5" y="8" width="33" height="30" rx="2" fill="none" stroke="#5a2a10" stroke-width="2"/>
+  <circle cx="10" cy="10" r="1.4" fill="#f1faee"/><circle cx="38" cy="10" r="1.4" fill="#f1faee"/>
+  <circle cx="10" cy="36" r="1.4" fill="#f1faee"/><circle cx="38" cy="36" r="1.4" fill="#f1faee"/>
+  <path d="M8 4.5 Q16 2 24 4 Q32 2 40 4.5" stroke="#f1faee" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+</svg>

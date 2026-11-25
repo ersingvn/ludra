@@ -1,0 +1,403 @@
+{
+  "name": "The Frozen Bay",
+  "world": {
+    "width": 960,
+    "height": 540,
+    "gravity": 0,
+    "background": "#071420"
+  },
+  "grid": {
+    "cell": 48,
+    "x": 264,
+    "y": 136,
+    "columns": 9,
+    "rows": 7,
+    "undo": "action"
+  },
+  "fonts": {
+    "Fredoka": "google"
+  },
+  "postfx": {
+    "shader": "shaders/frost.frag",
+    "uniforms": {
+      "bloom": 1.8,
+      "chill": 0.6,
+      "vignette": 1,
+      "grain": 0.5
+    }
+  },
+  "effects": {
+    "move": {
+      "sound": "step",
+      "particles": {
+        "count": 5,
+        "color": "#f1faee",
+        "speed": 45,
+        "life": 0.3,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "push": {
+      "sound": "push-ice",
+      "particles": {
+        "count": 8,
+        "color": "#a9d6e5",
+        "speed": 70,
+        "life": 0.35,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "bump": {
+      "sound": "knock",
+      "shake": 2,
+      "particles": {
+        "count": 6,
+        "color": "#e0a96d",
+        "speed": 60,
+        "life": 0.3,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "thud": {
+      "sound": "thump",
+      "particles": {
+        "count": 6,
+        "color": "#f1faee",
+        "speed": 50,
+        "life": 0.35,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "undo": {
+      "sound": "rewind"
+    },
+    "berthed": {
+      "sound": "chime",
+      "particles": {
+        "count": 18,
+        "color": "#ffb703",
+        "speed": 110,
+        "life": 0.6,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "win": {
+      "sound": "fanfare",
+      "shake": 4,
+      "particles": {
+        "count": 60,
+        "color": "#ffd166",
+        "speed": 220,
+        "life": 1.2,
+        "size": 4,
+        "gravity": 0
+      }
+    }
+  },
+  "sounds": {
+    "step": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 2600,
+          "to": 1300,
+          "duration": 0.08,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.2
+    },
+    "push-wood": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 110,
+          "to": 86,
+          "duration": 0.18,
+          "volume": 0.04,
+          "attack": 0.01
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 700,
+          "to": 300,
+          "duration": 0.2,
+          "volume": 0.09
+        }
+      ],
+      "vary": 0.12
+    },
+    "push-ice": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 1400,
+          "to": 900,
+          "duration": 0.3,
+          "volume": 0.03
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 5200,
+          "to": 2600,
+          "duration": 0.45,
+          "volume": 0.05,
+          "attack": 0.02
+        }
+      ],
+      "vary": 0.1
+    },
+    "knock": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 170,
+          "to": 90,
+          "duration": 0.12,
+          "volume": 0.2
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 500,
+          "to": 200,
+          "duration": 0.08,
+          "volume": 0.1
+        }
+      ],
+      "vary": 0.1
+    },
+    "thump": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 120,
+          "to": 70,
+          "duration": 0.1,
+          "volume": 0.15
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 320,
+          "duration": 0.08,
+          "volume": 0.08
+        }
+      ],
+      "vary": 0.15
+    },
+    "rewind": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 900,
+          "to": 500,
+          "duration": 0.14,
+          "volume": 0.07
+        },
+        {
+          "wave": "triangle",
+          "from": 1200,
+          "to": 700,
+          "start": 0.05,
+          "duration": 0.12,
+          "volume": 0.05
+        }
+      ]
+    },
+    "chime": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 1175,
+          "duration": 0.6,
+          "volume": 0.09
+        },
+        {
+          "wave": "sine",
+          "from": 1760,
+          "start": 0.04,
+          "duration": 0.7,
+          "volume": 0.06
+        },
+        {
+          "wave": "triangle",
+          "from": 587,
+          "duration": 0.2,
+          "volume": 0.06
+        }
+      ],
+      "vary": 0.02
+    },
+    "fanfare": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 587,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 740,
+          "start": 0.1,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 880,
+          "start": 0.2,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 1175,
+          "start": 0.3,
+          "duration": 1.1,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "triangle",
+          "from": 147,
+          "duration": 1.5,
+          "volume": 0.14,
+          "attack": 0.08
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 7000,
+          "duration": 1,
+          "volume": 0.02,
+          "attack": 0.3
+        }
+      ]
+    }
+  },
+  "music": {
+    "tempo": 76,
+    "steps": 2,
+    "volume": 0.9,
+    "tracks": [
+      {
+        "wave": "sine",
+        "volume": 0.14,
+        "decay": 0.9,
+        "notes": "A5 - - D6 - - F#6 - | E6 - - - - - - - | A5 - - D6 - - B5 - | A5 - - - - - - -"
+      },
+      {
+        "wave": "triangle",
+        "volume": 0.09,
+        "decay": 1,
+        "attack": 1,
+        "notes": "D3+A3 ~ ~ ~ ~ ~ ~ ~ | B2+F#3 ~ ~ ~ ~ ~ ~ ~ | G2+D3 ~ ~ ~ ~ ~ ~ ~ | A2+E3 ~ ~ ~ ~ ~ ~ ~"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.24,
+        "decay": 1,
+        "attack": 0.2,
+        "notes": "D2 ~ ~ ~ ~ ~ ~ ~ | B1 ~ ~ ~ ~ ~ ~ ~ | G1 ~ ~ ~ ~ ~ ~ ~ | A1 ~ ~ ~ ~ ~ ~ ~"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.02,
+        "decay": 0.6,
+        "filter": 10000,
+        "notes": "- - - x - - - -"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "harbour",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 270
+        },
+        "script": {
+          "src": "scripts/harbour.ts",
+          "params": {
+            "theme": "bay",
+            "x": 264,
+            "y": 136,
+            "width": 432,
+            "height": 336
+          }
+        }
+      }
+    },
+    {
+      "id": "level",
+      "components": {
+        "transform": {
+          "x": 264,
+          "y": 136
+        },
+        "tilemap": {
+          "tileSize": 48,
+          "rows": [
+            "#########",
+            "# #   # #",
+            "#     oo#",
+            "#       #",
+            "# *   * #",
+            "#   @   #",
+            "#########"
+          ],
+          "legend": {
+            "#": {
+              "image": "assets/wall-bay-1.svg",
+              "variants": [
+                "assets/wall-bay-2.svg",
+                "assets/wall-bay-3.svg"
+              ]
+            },
+            "@": "keeper",
+            "$": "crate",
+            "*": "ice",
+            "o": "berth"
+          }
+        }
+      }
+    },
+    {
+      "id": "rules",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 304
+        },
+        "script": {
+          "src": "scripts/rules.ts",
+          "params": {
+            "level": 2,
+            "title": "The Frozen Bay",
+            "idea": "Ice slides until something stops it, even other ice.",
+            "par": 15,
+            "next": "scenes/level-3.scene.json"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "description": "A block of ice: once pushed it slides until a wall or a solid thing stops it. Place it with \"*\" in a tilemap.",
+  "components": {
+    "sprite": { "color": "#a9d6e5", "image": "assets/ice.svg", "width": 46, "height": 46, "layer": 2 },
+    "gridMove": { "pushable": true, "slide": true, "speed": 16 }
+  }
+}

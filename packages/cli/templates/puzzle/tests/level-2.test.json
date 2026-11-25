@@ -1,0 +1,48 @@
+{
+  "tests": [
+    {
+      "name": "the frozen bay: the solver's shortest route (15 moves) wins and moves on to the shelf",
+      "scene": "scenes/level-2.scene.json",
+      "inputs": "left:1f, wait:46f, left:1f, wait:46f, up:1f, wait:46f, left:1f, wait:46f, up:1f, wait:46f, up:1f, wait:46f, right:1f, wait:46f, right:1f, wait:46f, right:1f, wait:46f, right:1f, wait:46f, down:1f, wait:46f, down:1f, wait:46f, down:1f, wait:46f, right:1f, wait:46f, up:1f, wait:46f",
+      "assert": [
+        "won == true",
+        "deaths == 0",
+        "moves == 15",
+        "events.berthed == 2",
+        "rules.state.left == 0",
+        "rules.state.cleared == true"
+      ]
+    },
+    {
+      "name": "one push sends ice all the way, until the wall stops it on a berth",
+      "scene": "scenes/level-2.scene.json",
+      "inputs": "right:1f, wait:6f, right:1f, wait:6f, up:1f, wait:30f",
+      "assert": [
+        "moves == 3",
+        "events.push == 1",
+        "events.berthed == 1",
+        "rules.state.left == 1"
+      ]
+    },
+    {
+      "name": "the wrong order leaves the near block short of its berth; undo saves the level",
+      "scene": "scenes/level-2.scene.json",
+      "inputs": "right:1f, wait:6f, right:1f, wait:6f, up:1f, wait:30f, action:1f, wait:6f",
+      "assert": [
+        "moves == 2",
+        "events.undo == 1",
+        "rules.state.left == 2"
+      ]
+    },
+    {
+      "name": "walking into the shore thuds and costs no move",
+      "scene": "scenes/level-2.scene.json",
+      "inputs": "down:1f, wait:6f",
+      "assert": [
+        "moves == 0",
+        "events.thud == 1",
+        "events.bump == 0"
+      ]
+    }
+  ]
+}

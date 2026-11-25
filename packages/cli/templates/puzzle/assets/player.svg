@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48" viewBox="0 0 96 48">
+  <!-- The harbour keeper: an amber parka with a fur hood. Frame 0 and frame 1 (breathing). -->
+  <defs>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#ff9f1c"/>
+    </linearGradient>
+  </defs>
+  <g id="keeper">
+    <ellipse cx="24" cy="44" rx="14" ry="3" fill="#0d1b2a" opacity="0.45"/>
+    <path d="M10 40 Q10 22 24 20 Q38 22 38 40 Q38 44 34 44 L14 44 Q10 44 10 40 Z" fill="url(#coat)" stroke="#7a3d0c" stroke-width="2"/>
+    <rect x="22" y="28" width="4" height="15" rx="2" fill="#e85d04"/>
+    <circle cx="24" cy="17" r="12" fill="#f1faee" stroke="#7a3d0c" stroke-width="2"/>
+    <circle cx="24" cy="18" r="8" fill="#ffe8c2"/>
+    <circle cx="20.5" cy="17" r="2.2" fill="#0d1b2a"/>
+    <circle cx="27.5" cy="17" r="2.2" fill="#0d1b2a"/>
+    <circle cx="21.2" cy="16.2" r="0.8" fill="#ffffff"/>
+    <circle cx="28.2" cy="16.2" r="0.8" fill="#ffffff"/>
+    <ellipse cx="24" cy="21.5" rx="2" ry="1.2" fill="#e85d04"/>
+    <circle cx="18" cy="21" r="1.6" fill="#ff9fb2" opacity="0.8"/>
+    <circle cx="30" cy="21" r="1.6" fill="#ff9fb2" opacity="0.8"/>
+  </g>
+  <use href="#keeper" transform="translate(48 1) scale(1 0.98)"/>
+</svg>
