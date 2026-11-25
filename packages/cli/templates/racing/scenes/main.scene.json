@@ -1,0 +1,579 @@
+{
+  "name": "Sundown Circuit",
+  "world": {
+    "width": 3300,
+    "height": 2450,
+    "gravity": 0,
+    "background": "#3f7a3a"
+  },
+  "fonts": {
+    "Racing Sans One": "google",
+    "Chakra Petch": "google"
+  },
+  "postfx": {
+    "shader": "shaders/sundown.frag",
+    "uniforms": {
+      "bloom": 0.9,
+      "warmth": 0.7,
+      "vignette": 0.8,
+      "grain": 0.04
+    }
+  },
+  "effects": {
+    "win": {
+      "sound": "fanfare",
+      "shake": 4,
+      "particles": {
+        "count": 90,
+        "color": "#ffd166",
+        "speed": 360,
+        "life": 1.4,
+        "size": 4,
+        "gravity": 120
+      }
+    },
+    "gameover": {
+      "sound": "lose",
+      "shake": 6
+    },
+    "finish": {
+      "sound": "flag",
+      "particles": {
+        "count": 24,
+        "color": "#fff7e6",
+        "speed": 200,
+        "life": 0.8,
+        "size": 3,
+        "gravity": 0
+      }
+    }
+  },
+  "sounds": {
+    "flag": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 900,
+          "to": 2400,
+          "duration": 0.7,
+          "volume": 0.1,
+          "attack": 0.05
+        }
+      ],
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 660,
+          "to": 990,
+          "duration": 0.3,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.1
+    },
+    "beep": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 440,
+          "to": 440,
+          "duration": 0.18,
+          "volume": 0.1
+        }
+      ]
+    },
+    "go": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 880,
+          "to": 880,
+          "duration": 0.5,
+          "volume": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 1320,
+          "to": 1320,
+          "duration": 0.5,
+          "volume": 0.06
+        }
+      ]
+    },
+    "lap": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 988,
+          "to": 988,
+          "duration": 0.09,
+          "volume": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 1319,
+          "to": 1319,
+          "start": 0.09,
+          "duration": 0.18,
+          "volume": 0.12
+        }
+      ]
+    },
+    "best": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 988,
+          "to": 988,
+          "duration": 0.08,
+          "volume": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 1175,
+          "to": 1175,
+          "start": 0.08,
+          "duration": 0.08,
+          "volume": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 1480,
+          "to": 1480,
+          "start": 0.16,
+          "duration": 0.3,
+          "volume": 0.13
+        }
+      ]
+    },
+    "final-lap": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 740,
+          "to": 740,
+          "duration": 0.12,
+          "volume": 0.08
+        },
+        {
+          "wave": "square",
+          "from": 740,
+          "to": 740,
+          "start": 0.16,
+          "duration": 0.12,
+          "volume": 0.08
+        },
+        {
+          "wave": "square",
+          "from": 1109,
+          "to": 1109,
+          "start": 0.32,
+          "duration": 0.4,
+          "volume": 0.09
+        }
+      ]
+    },
+    "boost": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 160,
+          "to": 520,
+          "duration": 0.45,
+          "volume": 0.1,
+          "attack": 0.02
+        }
+      ],
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 600,
+          "to": 3200,
+          "duration": 0.6,
+          "volume": 0.12
+        }
+      ]
+    },
+    "turbo": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 300,
+          "to": 700,
+          "duration": 0.25,
+          "volume": 0.07
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 2000,
+          "to": 5000,
+          "duration": 0.3,
+          "volume": 0.08
+        }
+      ],
+      "vary": 0.06
+    },
+    "fanfare": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 587,
+          "to": 587,
+          "duration": 0.14,
+          "volume": 0.09
+        },
+        {
+          "wave": "square",
+          "from": 740,
+          "to": 740,
+          "start": 0.14,
+          "duration": 0.14,
+          "volume": 0.09
+        },
+        {
+          "wave": "square",
+          "from": 880,
+          "to": 880,
+          "start": 0.28,
+          "duration": 0.14,
+          "volume": 0.09
+        },
+        {
+          "wave": "triangle",
+          "from": 1175,
+          "to": 1175,
+          "start": 0.42,
+          "duration": 0.8,
+          "volume": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 587,
+          "to": 587,
+          "start": 0.42,
+          "duration": 0.8,
+          "volume": 0.08
+        }
+      ]
+    },
+    "lose": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 494,
+          "to": 494,
+          "duration": 0.25,
+          "volume": 0.1
+        },
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 440,
+          "start": 0.25,
+          "duration": 0.25,
+          "volume": 0.1
+        },
+        {
+          "wave": "triangle",
+          "from": 370,
+          "to": 330,
+          "start": 0.5,
+          "duration": 0.8,
+          "volume": 0.1
+        }
+      ]
+    }
+  },
+  "music": {
+    "tempo": 124,
+    "steps": 2,
+    "volume": 0.5,
+    "tracks": [
+      {
+        "wave": "triangle",
+        "volume": 0.09,
+        "notes": "B4 ~ A4 B4 D5 ~ B4 ~ | A4 ~ F#4 ~ E4 ~ ~ - | G4 ~ F#4 G4 B4 ~ A4 G4 | E4 ~ ~ ~ C#5 ~ A4 ~ | B4 ~ A4 B4 D5 ~ E5 ~ | F#5 ~ E5 D5 C#5 ~ A4 ~ | B4 ~ A4 G4 F#4 ~ E4 ~ | A4 ~ ~ ~ - - - -"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.2,
+        "decay": 0.7,
+        "notes": "G2 G2 - G3 G2 - D3 G2 | F#2 F#2 - F#3 F#2 - C#3 F#2 | E2 E2 - E3 E2 - B2 E2 | A2 A2 - A3 A2 - E3 C#3"
+      },
+      {
+        "wave": "square",
+        "volume": 0.03,
+        "filter": 1500,
+        "decay": 0.4,
+        "notes": "- G3+B3+D4+F#4 - G3+B3+D4+F#4 - G3+B3+D4+F#4 - - | - F#3+A3+C#4+E4 - F#3+A3+C#4+E4 - F#3+A3+C#4+E4 - - | - E3+G3+B3+D4 - E3+G3+B3+D4 - E3+G3+B3+D4 - - | - A3+C#4+E4+G4 - A3+C#4+E4+G4 - A3+C#4+E4+G4 - -"
+      },
+      {
+        "wave": "noise",
+        "filter": 150,
+        "volume": 0.28,
+        "notes": "X - x - X - x -"
+      },
+      {
+        "wave": "noise",
+        "filter": 2600,
+        "volume": 0.07,
+        "decay": 0.3,
+        "notes": "- - x - - - x -"
+      },
+      {
+        "wave": "noise",
+        "filter": 8000,
+        "volume": 0.035,
+        "decay": 0.15,
+        "notes": "x x x x x x x x"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "circuit",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "track": {
+          "points": [[1113, 299], [1203, 299], [1293, 298], [1383, 296], [1472, 293], [1562, 292], [1652, 290], [1742, 290], [1832, 290], [1922, 291], [2012, 291], [2102, 292], [2192, 294], [2282, 300], [2372, 309], [2461, 324], [2548, 343], [2635, 368], [2719, 400], [2796, 446], [2860, 509], [2906, 586], [2936, 671], [2948, 760], [2931, 848], [2891, 928], [2835, 999], [2765, 1054], [2680, 1083], [2591, 1095], [2501, 1105], [2413, 1123], [2327, 1149], [2242, 1178], [2163, 1221], [2111, 1293], [2102, 1382], [2119, 1470], [2163, 1548], [2236, 1599], [2319, 1632], [2405, 1658], [2492, 1683], [2580, 1701], [2669, 1716], [2756, 1738], [2836, 1778], [2907, 1834], [2949, 1912], [2933, 1999], [2883, 2073], [2804, 2115], [2716, 2131], [2626, 2139], [2536, 2142], [2446, 2140], [2356, 2135], [2267, 2128], [2177, 2120], [2087, 2113], [1997, 2107], [1908, 2103], [1818, 2098], [1728, 2093], [1638, 2086], [1549, 2075], [1460, 2061], [1372, 2043], [1284, 2022], [1198, 1997], [1113, 1966], [1035, 1922], [969, 1862], [920, 1787], [888, 1702], [887, 1613], [935, 1538], [1001, 1476], [1060, 1409], [1091, 1325], [1094, 1236], [1072, 1149], [1014, 1082], [934, 1040], [849, 1010], [764, 982], [677, 959], [588, 942], [501, 920], [423, 877], [371, 804], [341, 719], [331, 630], [348, 543], [392, 464], [451, 397], [525, 346], [610, 316], [698, 299], [788, 289], [877, 288], [967, 293], [1057, 298]],
+          "laps": 3,
+          "width": 200,
+          "every": 3,
+          "countdown": 3,
+          "winPlace": 1
+        },
+        "script": {
+          "src": "scripts/race.ts",
+          "params": {
+            "player": "player",
+            "maxSpeed": 440,
+            "boosts": 3,
+            "width": 200,
+            "every": 3,
+            "names": {
+              "player": "YOU",
+              "vega": "VEGA",
+              "rook": "ROOK",
+              "juno": "JUNO"
+            },
+            "colors": {
+              "player": "#ffb703",
+              "vega": "#4cc9f0",
+              "rook": "#e5383b",
+              "juno": "#c77dff"
+            },
+            "points": [[1113, 299], [1203, 299], [1293, 298], [1383, 296], [1472, 293], [1562, 292], [1652, 290], [1742, 290], [1832, 290], [1922, 291], [2012, 291], [2102, 292], [2192, 294], [2282, 300], [2372, 309], [2461, 324], [2548, 343], [2635, 368], [2719, 400], [2796, 446], [2860, 509], [2906, 586], [2936, 671], [2948, 760], [2931, 848], [2891, 928], [2835, 999], [2765, 1054], [2680, 1083], [2591, 1095], [2501, 1105], [2413, 1123], [2327, 1149], [2242, 1178], [2163, 1221], [2111, 1293], [2102, 1382], [2119, 1470], [2163, 1548], [2236, 1599], [2319, 1632], [2405, 1658], [2492, 1683], [2580, 1701], [2669, 1716], [2756, 1738], [2836, 1778], [2907, 1834], [2949, 1912], [2933, 1999], [2883, 2073], [2804, 2115], [2716, 2131], [2626, 2139], [2536, 2142], [2446, 2140], [2356, 2135], [2267, 2128], [2177, 2120], [2087, 2113], [1997, 2107], [1908, 2103], [1818, 2098], [1728, 2093], [1638, 2086], [1549, 2075], [1460, 2061], [1372, 2043], [1284, 2022], [1198, 1997], [1113, 1966], [1035, 1922], [969, 1862], [920, 1787], [888, 1702], [887, 1613], [935, 1538], [1001, 1476], [1060, 1409], [1091, 1325], [1094, 1236], [1072, 1149], [1014, 1082], [934, 1040], [849, 1010], [764, 982], [677, 959], [588, 942], [501, 920], [423, 877], [371, 804], [341, 719], [331, 630], [348, 543], [392, 464], [451, 397], [525, 346], [610, 316], [698, 299], [788, 289], [877, 288], [967, 293], [1057, 298]]
+          }
+        }
+      }
+    },
+    {
+      "id": "wall-north",
+      "components": {
+        "transform": {
+          "x": 1650,
+          "y": -20
+        },
+        "body": {
+          "type": "static",
+          "width": 3380,
+          "height": 40
+        }
+      }
+    },
+    {
+      "id": "wall-south",
+      "components": {
+        "transform": {
+          "x": 1650,
+          "y": 2470
+        },
+        "body": {
+          "type": "static",
+          "width": 3380,
+          "height": 40
+        }
+      }
+    },
+    {
+      "id": "wall-west",
+      "components": {
+        "transform": {
+          "x": -20,
+          "y": 1225
+        },
+        "body": {
+          "type": "static",
+          "width": 40,
+          "height": 2530
+        }
+      }
+    },
+    {
+      "id": "wall-east",
+      "components": {
+        "transform": {
+          "x": 3320,
+          "y": 1225
+        },
+        "body": {
+          "type": "static",
+          "width": 40,
+          "height": 2530
+        }
+      }
+    },
+    {
+      "id": "vega",
+      "components": {
+        "transform": {
+          "x": 1050,
+          "y": 265,
+          "rotation": 0
+        },
+        "body": {
+          "type": "dynamic",
+          "width": 30,
+          "height": 30
+        },
+        "vehicle": {
+          "maxSpeed": 450,
+          "accel": 520,
+          "turn": 175,
+          "grip": 0.22,
+          "drift": 0.05,
+          "boostSpeed": 1.45,
+          "boosts": 3,
+          "offroad": 0.45
+        },
+        "driver": {
+          "skill": 0.9,
+          "rubberBand": 0.1
+        },
+        "script": {
+          "src": "scripts/car.ts",
+          "params": {
+            "color": "#4cc9f0",
+            "trim": "#0b3d5c",
+            "number": 7
+          }
+        }
+      }
+    },
+    {
+      "id": "rook",
+      "components": {
+        "transform": {
+          "x": 990,
+          "y": 333,
+          "rotation": 0
+        },
+        "body": {
+          "type": "dynamic",
+          "width": 30,
+          "height": 30
+        },
+        "vehicle": {
+          "maxSpeed": 445,
+          "accel": 520,
+          "turn": 175,
+          "grip": 0.22,
+          "drift": 0.05,
+          "boostSpeed": 1.45,
+          "boosts": 3,
+          "offroad": 0.45
+        },
+        "driver": {
+          "skill": 0.84,
+          "rubberBand": 0.1
+        },
+        "script": {
+          "src": "scripts/car.ts",
+          "params": {
+            "color": "#e5383b",
+            "trim": "#fff1e0",
+            "number": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "juno",
+      "components": {
+        "transform": {
+          "x": 930,
+          "y": 265,
+          "rotation": 0
+        },
+        "body": {
+          "type": "dynamic",
+          "width": 30,
+          "height": 30
+        },
+        "vehicle": {
+          "maxSpeed": 440,
+          "accel": 520,
+          "turn": 175,
+          "grip": 0.22,
+          "drift": 0.05,
+          "boostSpeed": 1.45,
+          "boosts": 3,
+          "offroad": 0.45
+        },
+        "driver": {
+          "skill": 0.78,
+          "rubberBand": 0.1
+        },
+        "script": {
+          "src": "scripts/car.ts",
+          "params": {
+            "color": "#c77dff",
+            "trim": "#2b1140",
+            "number": 9
+          }
+        }
+      }
+    },
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "x": 870,
+          "y": 333,
+          "rotation": 0
+        },
+        "body": {
+          "type": "dynamic",
+          "width": 30,
+          "height": 30
+        },
+        "vehicle": {
+          "maxSpeed": 440,
+          "accel": 520,
+          "turn": 175,
+          "grip": 0.22,
+          "drift": 0.05,
+          "boostSpeed": 1.45,
+          "boosts": 3,
+          "offroad": 0.45
+        },
+        "camera": {
+          "zoom": 0.85
+        },
+        "script": {
+          "src": "scripts/car.ts",
+          "params": {
+            "color": "#ffb703",
+            "trim": "#1d1d2b",
+            "number": 1
+          }
+        }
+      }
+    }
+  ]
+}
