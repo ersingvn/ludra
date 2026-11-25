@@ -99,6 +99,9 @@
         "size": 4,
         "gravity": 0
       }
+    },
+    "arrive": {
+      "sound": "escape"
     }
   },
   "sounds": {
@@ -374,6 +377,27 @@
           "volume": 0.05
         }
       ]
+    },
+    "escape": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 220,
+          "duration": 0.25,
+          "volume": 0.04
+        }
+      ],
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 2000,
+          "to": 600,
+          "duration": 0.25,
+          "volume": 0.03
+        }
+      ],
+      "vary": 0.1
     }
   },
   "music": {
@@ -611,21 +635,7 @@
         {
           "prefab": "warden",
           "x": 240,
-          "y": -80,
-          "path": [
-            [
-              240,
-              130
-            ],
-            [
-              170,
-              145
-            ],
-            [
-              310,
-              145
-            ]
-          ]
+          "y": -80
         }
       ],
       "win": true

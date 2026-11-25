@@ -5,9 +5,22 @@ import type { Script } from "@ludra/core";
  * thirds) a fast spiral, then (below one third) a dense ring and an aimed fan together. A script
  * can't change a shooter, so each pattern is its own cannon entity (cannon.ts) that rides on
  * the boss while its phase lasts. Fires "phase" (phase 2 and 3).
+ *
+ * It flies in from above to params.top (default 130), then sways from side to side, faster as it weakens.
  */
 export default {
-  update({ self, world }) {
+  update({ self, world, params }) {
+    const top = (params.top as number | undefined) ?? 130;
+    if (self.y < top) {
+      self.vx = 0;
+      self.vy = 90;
+    } else {
+      self.vy = 0;
+      const dir = (self.state.dir as number | undefined) ?? 1;
+      const next = self.x > 340 ? -1 : self.x < 140 ? 1 : dir;
+      self.state.dir = next;
+      self.vx = next * (40 + 25 * ((self.state.phase as number | undefined) ?? 1));
+    }
     const health = self.health ?? 0;
     const max = self.maxHealth ?? 1;
     const phase = health * 3 > max * 2 ? 1 : health * 3 > max ? 2 : 3;

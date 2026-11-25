@@ -11,8 +11,9 @@ const PARKED = -5000;
 export default {
   update({ self, world, params }) {
     const boss = world.all("health").find((e) => e.id.includes("warden") && e.exists);
-    const active = boss && boss.state.phase === params.phase && boss.y > 100;
-    if (!active) {
+    const active = !!boss && boss.state.phase === params.phase && boss.y > 100;
+    self.state.active = active;
+    if (!active || !boss) {
       self.y = PARKED;
       return;
     }
