@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Blue harbour rock under snow, variant 1: light from the top, darker toward the bottom. -->
+  <rect x="0" y="0" width="48" height="48" fill="#468faf"/>
+  <rect x="0" y="36" width="48" height="12" fill="#1b4965" opacity="0.55"/>
+  <path d="M10 22 L18 28 L16 36 M30 20 L36 30" stroke="#1b4965" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 18 L44 18" stroke="#6fb3d2" stroke-width="3" opacity="0.6"/>
+  <path d="M0 10 Q6 5 12 9 Q18 4 26 8 Q34 3 40 8 Q45 6 48 9 L48 14 Q36 17 24 13 Q12 17 0 14 Z" fill="#f1faee"/>
+  <path d="M0 10 Q6 5 12 9 Q18 4 26 8 Q34 3 40 8 Q45 6 48 9" stroke="#ffffff" stroke-width="1.5" fill="none"/>
+  <rect x="0" y="0" width="48" height="48" fill="none" stroke="#1b4965" stroke-width="1"/>
+</svg>

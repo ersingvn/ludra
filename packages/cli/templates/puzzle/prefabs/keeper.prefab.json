@@ -1,0 +1,8 @@
+{
+  "description": "The harbour keeper, the player: moves a cell per arrow press and pushes what is pushable. Place it with \"@\" in a tilemap.",
+  "components": {
+    "sprite": { "color": "#ffb703", "image": "assets/player.svg", "frameWidth": 48, "width": 46, "height": 46, "idle": "0-1", "fps": 2, "layer": 3 },
+    "gridMove": { "player": true, "push": true, "speed": 12 },
+    "script": { "src": "scripts/keeper.ts" }
+  }
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Stacked pier timber under snow, variant 2: light from the top, darker toward the bottom. -->
+  <rect x="0" y="0" width="48" height="48" fill="#6b4430"/>
+  <rect x="0" y="36" width="48" height="12" fill="#3b2218" opacity="0.55"/>
+  <path d="M12 14 L12 46" stroke="#3b2218" stroke-width="2"/><path d="M30 14 L30 46" stroke="#3b2218" stroke-width="2"/><circle cx="40" cy="24" r="2.2" fill="#3b2218"/>
+  <path d="M0 9 Q8 3 16 8 Q22 6 28 9 Q36 4 48 8 L48 13 Q38 16 28 12 Q16 18 0 13 Z" fill="#f1faee"/>
+  <path d="M0 9 Q8 3 16 8 Q22 6 28 9 Q36 4 48 8" stroke="#ffffff" stroke-width="1.5" fill="none"/>
+  <rect x="0" y="0" width="48" height="48" fill="none" stroke="#3b2218" stroke-width="1"/>
+</svg>

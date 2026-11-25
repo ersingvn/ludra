@@ -1,0 +1,401 @@
+{
+  "name": "The Dock",
+  "world": {
+    "width": 960,
+    "height": 540,
+    "gravity": 0,
+    "background": "#0d1b2a"
+  },
+  "grid": {
+    "cell": 48,
+    "x": 312,
+    "y": 160,
+    "columns": 7,
+    "rows": 6,
+    "undo": "action"
+  },
+  "fonts": {
+    "Fredoka": "google"
+  },
+  "postfx": {
+    "shader": "shaders/frost.frag",
+    "uniforms": {
+      "bloom": 1.8,
+      "chill": 0.6,
+      "vignette": 1,
+      "grain": 0.5
+    }
+  },
+  "effects": {
+    "move": {
+      "sound": "step",
+      "particles": {
+        "count": 5,
+        "color": "#f1faee",
+        "speed": 45,
+        "life": 0.3,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "push": {
+      "sound": "push-wood",
+      "particles": {
+        "count": 8,
+        "color": "#c8733a",
+        "speed": 70,
+        "life": 0.35,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "bump": {
+      "sound": "knock",
+      "shake": 2,
+      "particles": {
+        "count": 6,
+        "color": "#e0a96d",
+        "speed": 60,
+        "life": 0.3,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "thud": {
+      "sound": "thump",
+      "particles": {
+        "count": 6,
+        "color": "#f1faee",
+        "speed": 50,
+        "life": 0.35,
+        "size": 2,
+        "gravity": 0
+      }
+    },
+    "undo": {
+      "sound": "rewind"
+    },
+    "berthed": {
+      "sound": "chime",
+      "particles": {
+        "count": 18,
+        "color": "#ffb703",
+        "speed": 110,
+        "life": 0.6,
+        "size": 3,
+        "gravity": 0
+      }
+    },
+    "win": {
+      "sound": "fanfare",
+      "shake": 4,
+      "particles": {
+        "count": 60,
+        "color": "#ffd166",
+        "speed": 220,
+        "life": 1.2,
+        "size": 4,
+        "gravity": 0
+      }
+    }
+  },
+  "sounds": {
+    "step": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 2600,
+          "to": 1300,
+          "duration": 0.08,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.2
+    },
+    "push-wood": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 110,
+          "to": 86,
+          "duration": 0.18,
+          "volume": 0.04,
+          "attack": 0.01
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 700,
+          "to": 300,
+          "duration": 0.2,
+          "volume": 0.09
+        }
+      ],
+      "vary": 0.12
+    },
+    "push-ice": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 1400,
+          "to": 900,
+          "duration": 0.3,
+          "volume": 0.03
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 5200,
+          "to": 2600,
+          "duration": 0.45,
+          "volume": 0.05,
+          "attack": 0.02
+        }
+      ],
+      "vary": 0.1
+    },
+    "knock": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 170,
+          "to": 90,
+          "duration": 0.12,
+          "volume": 0.2
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 500,
+          "to": 200,
+          "duration": 0.08,
+          "volume": 0.1
+        }
+      ],
+      "vary": 0.1
+    },
+    "thump": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 120,
+          "to": 70,
+          "duration": 0.1,
+          "volume": 0.15
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 320,
+          "duration": 0.08,
+          "volume": 0.08
+        }
+      ],
+      "vary": 0.15
+    },
+    "rewind": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 900,
+          "to": 500,
+          "duration": 0.14,
+          "volume": 0.07
+        },
+        {
+          "wave": "triangle",
+          "from": 1200,
+          "to": 700,
+          "start": 0.05,
+          "duration": 0.12,
+          "volume": 0.05
+        }
+      ]
+    },
+    "chime": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 1175,
+          "duration": 0.6,
+          "volume": 0.09
+        },
+        {
+          "wave": "sine",
+          "from": 1760,
+          "start": 0.04,
+          "duration": 0.7,
+          "volume": 0.06
+        },
+        {
+          "wave": "triangle",
+          "from": 587,
+          "duration": 0.2,
+          "volume": 0.06
+        }
+      ],
+      "vary": 0.02
+    },
+    "fanfare": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 587,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 740,
+          "start": 0.1,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 880,
+          "start": 0.2,
+          "duration": 0.9,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "sine",
+          "from": 1175,
+          "start": 0.3,
+          "duration": 1.1,
+          "volume": 0.11,
+          "attack": 0.02
+        },
+        {
+          "wave": "triangle",
+          "from": 147,
+          "duration": 1.5,
+          "volume": 0.14,
+          "attack": 0.08
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 7000,
+          "duration": 1,
+          "volume": 0.02,
+          "attack": 0.3
+        }
+      ]
+    }
+  },
+  "music": {
+    "tempo": 84,
+    "steps": 2,
+    "volume": 0.9,
+    "tracks": [
+      {
+        "wave": "triangle",
+        "volume": 0.13,
+        "decay": 0.7,
+        "notes": "F#5 - A5 - D6 - A5 F#5 | G5 - B5 - A5 - - - | F#5 - A5 - E5 - F#5 E5 | D5 - - - - - - -"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.1,
+        "decay": 1,
+        "attack": 0.6,
+        "notes": "D4+A4 ~ ~ ~ ~ ~ ~ ~ | G3+D4 ~ ~ ~ ~ ~ ~ ~ | D4+A4 ~ ~ ~ ~ ~ ~ ~ | A3+E4 ~ ~ ~ ~ ~ ~ ~"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.26,
+        "decay": 0.9,
+        "notes": "D2 ~ ~ ~ A2 ~ ~ ~ | G2 ~ ~ ~ D2 ~ ~ ~ | D2 ~ ~ ~ A2 ~ ~ ~ | A1 ~ ~ ~ E2 ~ ~ ~"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.025,
+        "decay": 0.3,
+        "filter": 8000,
+        "notes": "- - x - - - x -"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "harbour",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 270
+        },
+        "script": {
+          "src": "scripts/harbour.ts",
+          "params": {
+            "theme": "dock",
+            "x": 312,
+            "y": 160,
+            "width": 336,
+            "height": 288
+          }
+        }
+      }
+    },
+    {
+      "id": "level",
+      "components": {
+        "transform": {
+          "x": 312,
+          "y": 160
+        },
+        "tilemap": {
+          "tileSize": 48,
+          "rows": [
+            "#######",
+            "#o  ###",
+            "# $   #",
+            "#  @$o#",
+            "###   #",
+            "  #####"
+          ],
+          "legend": {
+            "#": {
+              "image": "assets/wall-dock-1.svg",
+              "variants": [
+                "assets/wall-dock-2.svg",
+                "assets/wall-dock-3.svg"
+              ]
+            },
+            "@": "keeper",
+            "$": "crate",
+            "*": "ice",
+            "o": "berth"
+          }
+        }
+      }
+    },
+    {
+      "id": "rules",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 304
+        },
+        "script": {
+          "src": "scripts/rules.ts",
+          "params": {
+            "level": 1,
+            "title": "The Dock",
+            "idea": "Crates only go where you push them. Fill every berth.",
+            "par": 7,
+            "next": "scenes/level-2.scene.json"
+          }
+        }
+      }
+    }
+  ]
+}

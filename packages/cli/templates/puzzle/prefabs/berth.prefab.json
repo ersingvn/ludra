@@ -1,0 +1,8 @@
+{
+  "description": "A berth: the level is won when every berth holds a crate or a block. It glows while full and fires \"berthed\" when something lands on it. Place it with \"o\" in a tilemap.",
+  "components": {
+    "sprite": { "color": "#ffb703", "image": "assets/target.svg", "width": 44, "height": 44, "layer": 1 },
+    "gridTarget": {},
+    "script": { "src": "scripts/target.ts" }
+  }
+}

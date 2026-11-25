@@ -1,0 +1,7 @@
+{
+  "description": "A wooden crate: one push moves it one cell. Place it with \"$\" in a tilemap.",
+  "components": {
+    "sprite": { "color": "#c8733a", "image": "assets/crate.svg", "width": 46, "height": 46, "layer": 2 },
+    "gridMove": { "pushable": true, "speed": 12 }
+  }
+}
