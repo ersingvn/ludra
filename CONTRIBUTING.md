@@ -40,3 +40,5 @@ Blocks are the easiest way to contribute gameplay. A block lives in `packages/cl
 
 - Keep PRs focused. Include tests.
 - `npm test` and `npm run build` must pass.
+- Changed a component, the script API, the CLI help or a scene topic? Run `npm run docs` to regenerate `docs/reference/`; a test fails while it is stale.
+- Code samples in `docs/guide/` are checked by `packages/cli/test/docs.test.ts`: a block tagged with a file path (` ```json scenes/main.scene.json `) is part of that page's game, which must check clean and pass its tests.
