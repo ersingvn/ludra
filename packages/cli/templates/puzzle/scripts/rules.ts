@@ -1,4 +1,4 @@
-import type { DrawContext, Script } from "@ludra/core";
+import type { DrawContext, Script, ScriptWorld } from "@ludra/core";
 
 const FONT = "Fredoka, 'Trebuchet MS', sans-serif";
 
@@ -24,11 +24,27 @@ function emptyBerths(world: DrawContext["world"]): number {
 }
 
 /**
+ * Everything has (nearly) come to rest: each grid mover is in the middle of its cell, or one glide
+ * step from it. The grid wins by itself on the frame the last glide ends, before scripts run, so
+ * this script must act one frame earlier; it finishes those last steps itself (world.grid.place).
+ */
+function settle(world: ScriptWorld): boolean {
+  const grid = world.grid!;
+  const movers = world.all("gridMove").map((e) => ({ e, cell: grid.cellOf(e)! }));
+  const near = movers.every(({ e, cell }) => {
+    const c = grid.center(cell.col, cell.row);
+    return Math.abs(e.x - c.x) + Math.abs(e.y - c.y) <= grid.cell / 3;
+  });
+  if (near) for (const { e, cell } of movers) grid.place(e, cell.col, cell.row);
+  return near;
+}
+
+/**
  * The level's rules and its whole interface.
  *
  * A grid puzzle is won by the grid itself once the last crate has glided onto its berth, but that
- * win doesn't lead anywhere. So on a level with params.next this script wins it the moment the last
- * push lands (the crate is in its cell before its glide ends) and moves on with world.goto. The
+ * win doesn't lead anywhere. So on a level with params.next this script wins it once the last crate
+ * has landed and come to rest, and moves on with world.goto. The
  * moves are added to flags.moves, which carries over to the next scene, for the final tally.
  *
  * params: level (number), title, idea (one line: what this level teaches), par (the solver's
@@ -38,9 +54,9 @@ export default {
   update({ self, world, params }) {
     const left = emptyBerths(world);
     self.state.left = left;
-    // Win a frame after the last berth fills, so every berth has had its say ("berthed") first.
-    // (An undo in between takes it back.)
-    if (self.state.cleared && left === 0) {
+    // Win once the last berth is full and everything has come to rest: the simulation stops at a
+    // win, so a crate still gliding would freeze halfway. (An undo in between takes it back.)
+    if (self.state.cleared && left === 0 && settle(world)) {
       world.flags.moves = Number(world.flags.moves ?? 0) + world.grid!.moves;
       world.win();
       world.goto(String(params.next));
@@ -135,7 +151,7 @@ export default {
     if (world.won) {
       const win = recent("win", 1e9).at(-1);
       const since = win ? time - win.time : 0;
-      g.fillStyle = `rgba(13, 27, 42, ${Math.min(0.7, since * 1.2)})`;
+      g.fillStyle = `rgba(13, 27, 42, ${Math.min(0.55, since)})`;
       g.fillRect(0, 0, view.width, view.height);
       g.globalAlpha = Math.min(1, since * 2);
       const last = !params.next;
