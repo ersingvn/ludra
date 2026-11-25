@@ -1,0 +1,14 @@
+{
+  "tests": [
+    {
+      "name": "the title waits for the player",
+      "duration": "2s",
+      "assert": ["events.goto == 0"]
+    },
+    {
+      "name": "Start goes to the duel",
+      "inputs": "click:screen:480,398, wait:0.2s",
+      "assert": ["events.click == 1", "events.goto == 1"]
+    }
+  ]
+}

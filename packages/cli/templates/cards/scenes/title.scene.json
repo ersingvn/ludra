@@ -1,0 +1,475 @@
+{
+  "name": "Moth & Lantern",
+  "world": {
+    "width": 960,
+    "height": 540,
+    "gravity": 0,
+    "background": "#120d1f",
+    "save": false
+  },
+  "fonts": {
+    "Cinzel": "google"
+  },
+  "postfx": {
+    "shader": "shaders/candle.frag",
+    "uniforms": {
+      "bloom": 0.9,
+      "warmth": 0.6,
+      "vignette": 1.1,
+      "grain": 0.05
+    }
+  },
+  "effects": {
+    "hover": {
+      "sound": "brush"
+    },
+    "click": {
+      "sound": "begin"
+    }
+  },
+  "sounds": {
+    "tick": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 1250,
+          "to": 950,
+          "duration": 0.035,
+          "volume": 0.06
+        }
+      ],
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 5000,
+          "to": 4000,
+          "duration": 0.02,
+          "volume": 0.04
+        }
+      ],
+      "vary": 0.06
+    },
+    "brush": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 3200,
+          "to": 2600,
+          "duration": 0.05,
+          "volume": 0.018
+        }
+      ],
+      "vary": 0.2
+    },
+    "lift": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 1600,
+          "to": 3400,
+          "duration": 0.09,
+          "volume": 0.07
+        }
+      ],
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 520,
+          "to": 700,
+          "duration": 0.06,
+          "volume": 0.025
+        }
+      ],
+      "vary": 0.12
+    },
+    "place": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 190,
+          "to": 85,
+          "duration": 0.1,
+          "volume": 0.13
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 1100,
+          "to": 300,
+          "duration": 0.07,
+          "volume": 0.1
+        }
+      ],
+      "vary": 0.12
+    },
+    "riffle": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 2600,
+          "to": 1500,
+          "duration": 0.07,
+          "volume": 0.07
+        }
+      ],
+      "vary": 0.25
+    },
+    "scorch": {
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 3200,
+          "to": 380,
+          "duration": 0.4,
+          "volume": 0.22,
+          "attack": 0.02
+        }
+      ],
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 230,
+          "to": 70,
+          "duration": 0.32,
+          "volume": 0.05
+        }
+      ],
+      "vary": 0.08
+    },
+    "shield-up": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 880,
+          "to": 880,
+          "duration": 0.55,
+          "volume": 0.06,
+          "attack": 0.01
+        },
+        {
+          "wave": "sine",
+          "from": 1320,
+          "to": 1320,
+          "duration": 0.45,
+          "volume": 0.035,
+          "start": 0.06
+        }
+      ],
+      "vary": 0.04
+    },
+    "kindle": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 1175,
+          "to": 1175,
+          "duration": 0.3,
+          "volume": 0.06
+        },
+        {
+          "wave": "sine",
+          "from": 1760,
+          "to": 1760,
+          "duration": 0.3,
+          "volume": 0.03,
+          "start": 0.09
+        }
+      ],
+      "vary": 0.05
+    },
+    "moth-bite": {
+      "tones": [
+        {
+          "wave": "sawtooth",
+          "from": 95,
+          "to": 52,
+          "duration": 0.32,
+          "volume": 0.09
+        }
+      ],
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 700,
+          "to": 260,
+          "duration": 0.3,
+          "volume": 0.13,
+          "attack": 0.02
+        }
+      ],
+      "vary": 0.1
+    },
+    "cocoon": {
+      "noise": [
+        {
+          "filter": "highpass",
+          "from": 5200,
+          "to": 1800,
+          "duration": 0.45,
+          "volume": 0.05,
+          "attack": 0.12
+        }
+      ],
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 330,
+          "to": 300,
+          "duration": 0.45,
+          "volume": 0.025,
+          "attack": 0.1
+        }
+      ]
+    },
+    "refuse": {
+      "tones": [
+        {
+          "wave": "square",
+          "from": 150,
+          "to": 140,
+          "duration": 0.12,
+          "volume": 0.045
+        },
+        {
+          "wave": "square",
+          "from": 112,
+          "to": 108,
+          "duration": 0.14,
+          "volume": 0.045,
+          "start": 0.09
+        }
+      ]
+    },
+    "shuffle": {
+      "noise": [
+        {
+          "filter": "bandpass",
+          "from": 3000,
+          "to": 1200,
+          "duration": 0.45,
+          "volume": 0.07,
+          "attack": 0.05
+        }
+      ],
+      "vary": 0.1
+    },
+    "toll": {
+      "tones": [
+        {
+          "wave": "sine",
+          "from": 196,
+          "to": 194,
+          "duration": 1,
+          "volume": 0.11,
+          "attack": 0.005
+        },
+        {
+          "wave": "sine",
+          "from": 392,
+          "to": 390,
+          "duration": 0.7,
+          "volume": 0.04
+        },
+        {
+          "wave": "triangle",
+          "from": 588,
+          "to": 586,
+          "duration": 0.4,
+          "volume": 0.02
+        }
+      ]
+    },
+    "triumph": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 587,
+          "to": 587,
+          "duration": 0.18,
+          "volume": 0.08
+        },
+        {
+          "wave": "triangle",
+          "from": 740,
+          "to": 740,
+          "duration": 0.18,
+          "volume": 0.08,
+          "start": 0.16
+        },
+        {
+          "wave": "triangle",
+          "from": 880,
+          "to": 880,
+          "duration": 0.2,
+          "volume": 0.08,
+          "start": 0.32
+        },
+        {
+          "wave": "triangle",
+          "from": 1175,
+          "to": 1175,
+          "duration": 0.8,
+          "volume": 0.09,
+          "start": 0.5
+        },
+        {
+          "wave": "sine",
+          "from": 294,
+          "to": 294,
+          "duration": 1.2,
+          "volume": 0.07,
+          "start": 0.5,
+          "attack": 0.05
+        }
+      ]
+    },
+    "snuff": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 220,
+          "duration": 0.9,
+          "volume": 0.08
+        },
+        {
+          "wave": "triangle",
+          "from": 349,
+          "to": 175,
+          "duration": 1.1,
+          "volume": 0.06,
+          "start": 0.25
+        }
+      ],
+      "noise": [
+        {
+          "filter": "lowpass",
+          "from": 1400,
+          "to": 200,
+          "duration": 0.7,
+          "volume": 0.06,
+          "attack": 0.1
+        }
+      ]
+    },
+    "begin": {
+      "tones": [
+        {
+          "wave": "triangle",
+          "from": 294,
+          "to": 294,
+          "duration": 0.25,
+          "volume": 0.06
+        },
+        {
+          "wave": "triangle",
+          "from": 440,
+          "to": 440,
+          "duration": 0.25,
+          "volume": 0.06,
+          "start": 0.12
+        },
+        {
+          "wave": "triangle",
+          "from": 587,
+          "to": 587,
+          "duration": 0.6,
+          "volume": 0.07,
+          "start": 0.24
+        }
+      ]
+    }
+  },
+  "music": {
+    "tempo": 84,
+    "steps": 2,
+    "volume": 0.8,
+    "tracks": [
+      {
+        "wave": "triangle",
+        "volume": 0.06,
+        "decay": 0.9,
+        "filter": 2400,
+        "notes": "D4 F4 A4 F4 A4 F4 | Bb3 D4 F4 D4 F4 D4 | C4 E4 G4 E4 G4 E4 | A3 C#4 E4 C#4 E4 C#4"
+      },
+      {
+        "wave": "sine",
+        "volume": 0.16,
+        "decay": 1,
+        "attack": 0.05,
+        "notes": "D2 ~ ~ ~ ~ ~ | Bb1 ~ ~ ~ ~ ~ | C2 ~ ~ ~ ~ ~ | A1 ~ ~ ~ ~ ~"
+      },
+      {
+        "wave": "triangle",
+        "volume": 0.07,
+        "decay": 1,
+        "attack": 0.04,
+        "filter": 3000,
+        "notes": "A4 ~ ~ ~ D5 ~ | D5 ~ C5 ~ Bb4 ~ | G4 ~ ~ ~ C5 ~ | E4 ~ ~ ~ ~ - | A4 ~ ~ ~ F5 ~ | E5 ~ D5 ~ C5 ~ | E5 ~ D5 ~ C#5 ~ | D5 ~ ~ ~ ~ - | - - - - - - | - - - - - - | - - - - - - | - - - - - -"
+      },
+      {
+        "wave": "noise",
+        "volume": 0.03,
+        "decay": 0.3,
+        "filter": 3500,
+        "notes": "x - - - x - | - - x - - - | x - - - x - | - - x - - x"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "backdrop",
+      "components": {
+        "transform": {
+          "x": 480,
+          "y": 270
+        },
+        "script": {
+          "src": "scripts/backdrop.ts",
+          "params": {
+            "title": true
+          }
+        }
+      }
+    },
+    {
+      "id": "start",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "ui": {
+          "type": "button",
+          "anchor": "center",
+          "x": 0,
+          "y": 128,
+          "width": 220,
+          "height": 58,
+          "text": "Start",
+          "goto": "scenes/duel.scene.json",
+          "size": 24
+        },
+        "script": {
+          "src": "scripts/button.ts",
+          "params": {
+            "glow": true
+          }
+        }
+      }
+    },
+    {
+      "id": "title",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "script": {
+          "src": "scripts/title.ts"
+        }
+      }
+    }
+  ]
+}
