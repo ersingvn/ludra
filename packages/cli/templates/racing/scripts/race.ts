@@ -416,7 +416,7 @@ export default {
 
     // Lap times, top right: each finished lap, the running one and the best.
     if (me) {
-      const rows = me.laps.length + 2;
+      const rows = me.laps.length + (me.finished ? 1 : 2);
       panel(g, W - 210, 18, 190, 28 + rows * 22);
       g.textAlign = "left";
       let y = 44;
@@ -434,8 +434,8 @@ export default {
         g.textAlign = "right";
         label(g, clock(Math.max(0, time - lapStart)), W - 34, y, 18, "#9be7ff", TEXT);
         g.textAlign = "left";
+        y += 22;
       }
-      y += 22;
       label(g, "BEST", W - 196, y, 15, GOLD, TEXT);
       g.textAlign = "right";
       label(g, me.best > 0 ? clock(me.best) : "--:--.--", W - 34, y, 18, GOLD, TEXT);
@@ -564,7 +564,8 @@ export default {
       g.globalAlpha = Math.min(1, since * 2);
       const place = me?.place ?? race.racers.length;
       const head = world.won ? "VICTORY" : `${place}${ordinal(place)} PLACE`;
-      label(g, head, W / 2, H / 2 - 110, 72, world.won ? GOLD : CREAM);
+      panel(g, W / 2 - 200, H / 2 - 76, 400, 216);
+      label(g, head, W / 2, H / 2 - 100, 72, world.won ? GOLD : CREAM);
       const times = new Map(finish.map((f) => [f.entity, (f.data as { raceTime: number }).raceTime]));
       race.racers.forEach((r, i) => {
         const y = H / 2 - 50 + i * 32;
@@ -574,7 +575,7 @@ export default {
         label(g, `${r.place}  ${names[r.id] ?? r.id}`, W / 2 - 150, y, 22, r.id === id ? GOLD : CREAM, TEXT);
         g.textAlign = "right";
         const t = times.get(r.id);
-        label(g, t !== undefined ? clock(t) : "racing…", W / 2 + 170, y, 22, r.id === id ? GOLD : CREAM, TEXT);
+        label(g, t !== undefined ? clock(t) : `LAP ${Math.min(race.laps, r.lap + 1)}/${race.laps}`, W / 2 + 170, y, 22, r.id === id ? GOLD : CREAM, TEXT);
       });
       g.textAlign = "center";
       g.font = `600 13px ${TEXT}`;

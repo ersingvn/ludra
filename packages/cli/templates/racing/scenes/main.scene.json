@@ -442,7 +442,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 480,
+          "maxSpeed": 450,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -453,7 +453,7 @@
         },
         "driver": {
           "skill": 0.9,
-          "rubberBand": 0.12
+          "rubberBand": 0.1
         },
         "script": {
           "src": "scripts/car.ts",
@@ -479,7 +479,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 470,
+          "maxSpeed": 445,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -490,7 +490,7 @@
         },
         "driver": {
           "skill": 0.84,
-          "rubberBand": 0.12
+          "rubberBand": 0.1
         },
         "script": {
           "src": "scripts/car.ts",
@@ -516,7 +516,7 @@
           "height": 30
         },
         "vehicle": {
-          "maxSpeed": 460,
+          "maxSpeed": 440,
           "accel": 520,
           "turn": 175,
           "grip": 0.22,
@@ -526,8 +526,8 @@
           "offroad": 0.45
         },
         "driver": {
-          "skill": 0.76,
-          "rubberBand": 0.12
+          "skill": 0.78,
+          "rubberBand": 0.1
         },
         "script": {
           "src": "scripts/car.ts",
