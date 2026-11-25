@@ -124,7 +124,7 @@ function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 export default {
   /** Remembers when the lights go out, so the HUD can time the running lap. */
   update({ self, world }) {
-    if (self.state.start === undefined && world.race) self.state.start = world.time + world.race.countdown;
+    if (self.state.start === undefined && world.race) self.state.start = Math.round((world.time + world.race.countdown) * 100) / 100;
   },
 
   draw({ g, params, world, local, time, view, recent, burst }) {
