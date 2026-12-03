@@ -1,6 +1,6 @@
 {
   "name": "@ludra/cli",
-  "version": "0.99.0",
+  "version": "1.0.0",
   "description": "The game engine built for AI agents. The ludra command: create, check, play, test and run Ludra games.",
   "license": "MIT",
   "repository": {
@@ -40,9 +40,9 @@
     "blocks"
   ],
   "dependencies": {
-    "@ludra/core": "0.99.0",
-    "@ludra/physics": "0.99.0",
-    "@ludra/three": "0.99.0"
+    "@ludra/core": "1.0.0",
+    "@ludra/physics": "1.0.0",
+    "@ludra/three": "1.0.0"
   },
   "keywords": [
     "game-engine",
