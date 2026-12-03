@@ -77,6 +77,13 @@ export interface ScriptEntity {
   readonly vehicle:
     | { maxSpeed: number; accel: number; brake: number; reverse: number; drag: number; turn: number; grip: number; drift: number; boostSpeed: number; boostTime: number; boostsLeft: number; offroad: number; autoGas: boolean; readonly speed: number; readonly steer: number; readonly drifting: boolean; readonly driftTime: number; readonly boostLeft: number; readonly offTrack: boolean }
     | undefined;
+  /**
+   * 3D: where a looking character (character.look not "none") or a plane looks, read-only: yaw (its
+   * rotation y), pitch (degrees, up positive), eye (the first-person camera's spot, where its shots
+   * start) and dir (a unit vector along the view). Cast an aimed ray with
+   * world.raycast(look.eye, { x: look.eye.x + look.dir.x * 50, ... }, { ignore: [self] }). undefined for anything else.
+   */
+  readonly look: { readonly yaw: number; readonly pitch: number; readonly eye: { readonly x: number; readonly y: number; readonly z: number }; readonly dir: { readonly x: number; readonly y: number; readonly z: number } } | undefined;
   /** Its `track` (read-only copy): points in driving order, loop, laps, width, every, winPlace, countdown. world.race has the racers. */
   readonly track: { readonly points: readonly (readonly number[])[]; readonly loop: boolean; readonly laps: number; readonly width: number; readonly every: number; readonly winPlace: number; readonly countdown: number } | undefined;
   has(component: string): boolean;
@@ -521,6 +528,7 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
               vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
               track { points, loop, laps, width, ... } (read-only copy)
+              look { yaw, pitch, eye { x, y, z }, dir { x, y, z } } (3D, read): where a looking character aims
 ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
               selected, select(entities)   what clickable { select: true } things are selected (click or box)
               deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)

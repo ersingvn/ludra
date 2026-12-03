@@ -17,6 +17,7 @@ import {
   type Mesh as MeshSpec,
   type RenderContext,
   type SceneDef,
+  viewOf,
 } from "@ludra/core";
 import type { CameraView, Renderer3D, Renderer3DFactory } from "@ludra/core/browser";
 
@@ -113,6 +114,8 @@ export class ThreeRenderer implements Renderer3D {
   private readonly debugGroup = new THREE.Group();
   private readonly defaultLights = new THREE.Group();
   private rig: Rig | undefined;
+  /** The entity a first-person camera looks out of: its own mesh is not drawn. */
+  private eyes: Entity | undefined;
   /** Each render-hook entity's own group, and its ctx.local. */
   private readonly hookGroups = new Map<Entity, THREE.Group>();
   private readonly hookLocals = new Map<Entity, Record<string, unknown>>();
@@ -479,7 +482,9 @@ export class ThreeRenderer implements Renderer3D {
           this.objects.set(e, object);
           this.scene.add(object);
         }
-        object.visible = e.mesh.visible;
+        // A first-person camera sits inside its target: its own mesh would fill the frame (the map
+        // and free debugging views still show it).
+        object.visible = e.mesh.visible && !(this.view === undefined && e === this.eyes);
         placeObject(object, e);
       }
       if (e.light) {
@@ -655,12 +660,14 @@ export class ThreeRenderer implements Renderer3D {
       position = new THREE.Vector3(spec.pose.x, spec.pose.y, spec.pose.z);
       look = new THREE.Vector3(spec.pose.lookX, spec.pose.lookY, spec.pose.lookZ);
     } else if (spec.mode === "firstPerson" && target) {
-      const eye = (target.body?.height ?? 1.8) * 0.4;
-      position = center.clone().add(new THREE.Vector3(0, eye, 0));
-      // Facing -z at a turn of 0; a turn of -90 faces +x. Looking up or down tilts it (character look, flight).
+      // From its eyes along its view: exactly where its shots go (@ludra/core viewOf). Facing -z at
+      // a turn of 0; a turn of -90 faces +x. Looking up or down tilts it (character look, flight).
+      const view = viewOf(target);
       const turn = target.transform.rotationY * DEG;
-      const pitch = (target.character && target.character.look !== "none" ? target.character.pitch : target.flight ? target.transform.rotationX : 0) * DEG;
-      look = position.clone().add(new THREE.Vector3(-Math.sin(turn) * Math.cos(pitch), Math.sin(pitch), -Math.cos(turn) * Math.cos(pitch)));
+      const eye = view?.eye ?? { x: center.x, y: center.y + (target.body?.height ?? 1.8) * 0.4, z: center.z };
+      const dir = view?.dir ?? { x: -Math.sin(turn), y: 0, z: -Math.cos(turn) };
+      position = new THREE.Vector3(eye.x, eye.y, eye.z);
+      look = position.clone().add(new THREE.Vector3(dir.x, dir.y, dir.z));
     } else if (target || spec.mode === "orbit") {
       position = center.clone().add(new THREE.Vector3(Math.sin(yaw * DEG) * spec.distance, spec.height, Math.cos(yaw * DEG) * spec.distance));
       look = center.clone().add(new THREE.Vector3(0, (target?.body?.height ?? 0) * 0.25, 0));
@@ -670,7 +677,9 @@ export class ThreeRenderer implements Renderer3D {
       look = new THREE.Vector3();
     }
 
-    if (!this.rig || dt === 0 || spec.smoothing === 0) {
+    this.eyes = spec.mode === "firstPerson" ? target : undefined;
+    // First person is the player's own eyes: eased, the view trailed the body (and filmed it).
+    if (!this.rig || dt === 0 || spec.smoothing === 0 || spec.mode === "firstPerson") {
       this.rig = { position, look, focus: look.clone(), yaw };
       return;
     }

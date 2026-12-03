@@ -232,3 +232,19 @@ describe("follow in 3D", () => {
     restoresExactly(() => new World(s), "", 60, 300);
   });
 });
+
+describe("a 3D character's weight", () => {
+  test("tips a seesaw it stands on; weight 0 leaves it level", () => {
+    const tilt = (weight: number) =>
+      run(
+        scene3D([
+          { id: "plank", components: { transform: { x: 0, y: 1, z: 0 }, body: { type: "dynamic", width: 6, height: 0.2, depth: 1.5 }, joint: { type: "revolute", anchor: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 1 }, min: -20, max: 20 } } },
+          { id: "hero", components: { transform: { x: -2, y: 2.1, z: 0 }, body: { type: "dynamic", width: 0.6, height: 1.8, shape: "capsule" }, character: { weight } } },
+        ]),
+        "",
+        1,
+      ).get("plank")!.transform.rotation;
+    assert.ok(tilt(1) > 10, `tipped: ${tilt(1)}`);
+    assert.ok(Math.abs(tilt(0)) < 1, `level: ${tilt(0)}`);
+  });
+});

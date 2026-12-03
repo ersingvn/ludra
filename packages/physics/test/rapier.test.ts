@@ -210,6 +210,18 @@ describe("character controller", () => {
     assert.deepEqual(ledges.slice(0, 3), [], "stood on the pillar's side");
   });
 
+  test("its weight tips a seesaw it stands on (weight 0: hardly)", () => {
+    const tilt = (weight: number) => {
+      const plank: EntityDef = { id: "plank", components: { transform: { x: 480, y: 400 }, body: { type: "dynamic", width: 300, height: 16 }, joint: { type: "revolute", anchor: { x: 0, y: 0 }, min: -20, max: 20 } } };
+      // On the left end: pressing it down turns the plank counter-clockwise (negative).
+      return run(rapier(plank, hero(380, 373, { weight })), 1).get("plank")!.transform.rotation;
+    };
+    const heavy = tilt(1);
+    const light = tilt(0);
+    assert.ok(heavy < -15, `tipped down on the player's side: ${heavy.toFixed(1)}°`);
+    assert.ok(light > -8, `weightless, it barely moves: ${light.toFixed(1)}°`);
+  });
+
   test("rides a moving platform", () => {
     const lift: EntityDef = {
       id: "lift",

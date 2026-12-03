@@ -85,7 +85,8 @@ Requires: `transform`, `body`.
 | `variableJump` | boolean | `true` | Releasing jump early cuts the jump short. |
 | `maxSlope` | number ≥ 0 | `50` | Rapier only. Steepest slope in degrees the player can walk up; steeper ones slide it back down. |
 | `stepHeight` | number ≥ 0 | `10` | Rapier only. Ledges up to this many px are stepped onto without jumping (stairs, bumps). 0 turns it off. |
-| `push` | number ≥ 0 | `1` | Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass. 0 = can't push. |
+| `push` | number ≥ 0 | `1` | Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass (scripts read it as self.mass; it is density × width × height). A body much heavier than push × its mass barely moves: make crates the player should shove lighter than that. 0 = can't push. |
+| `weight` | number ≥ 0 | `1` | Rapier only. How hard the player presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless. |
 
 ## topdown
 
@@ -114,7 +115,8 @@ Requires: `transform`, `body`.
 | `variableJump` | boolean | `true` | Releasing jump early cuts the jump short. |
 | `maxSlope` | number ≥ 0 | `50` | Steepest slope in degrees it can walk up. |
 | `stepHeight` | number ≥ 0 | `0.3` | Ledges up to this many metres are stepped onto without jumping (stairs). 0 turns it off. |
-| `push` | number ≥ 0 | `1` | How hard it pushes dynamic bodies, as a multiple of its own mass. 0 = can't push. |
+| `push` | number ≥ 0 | `1` | How hard it pushes dynamic bodies, as a multiple of its own mass (self.mass: density × its volume). A body much heavier than push × its mass barely moves. 0 = can't push. |
+| `weight` | number ≥ 0 | `1` | How hard it presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless. |
 | `faceMovement` | boolean | `true` | Turns to face the way it walks (rotation y), so its mesh looks where it goes. |
 | `look` | "none" \| "pointer" \| "stick" | `"none"` | First- and third-person control. "pointer": the mouse turns the view (pointer lock: click the game; touch: drag; the right stick too), up/down walk forward and back where it faces, left/right strafe. "stick": left/right turn it (keyboard and d-pad aiming; the right stick and mouse still look), up/down walk. "none": the arrow keys walk along x/z. Input scripts turn it with "look:dx,dy" (degrees right and down). Pair it with camera3d "firstPerson" or "thirdPerson". |
 | `turnSpeed` | number ≥ 0 | `150` | look "stick": degrees per second left/right turn it. |
@@ -504,7 +506,7 @@ Requires: `transform`.
 
 ## vehicle
 
-A car the player drives (or a driver does): up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost. 2D: a top-down car with grip and drift on its body; transform.rotation is its heading (0 = facing right, clockwise), so draw its sprite facing right. Needs a dynamic body in a world with gravity 0. 3D: Rapier's raycast vehicle, four wheels with suspension under a dynamic box body; rotation y is its heading (0 = facing -z); speeds in m/s (defaults maxSpeed 28, accel 12, brake 30, reverse 8, drag 3, turn 90). With a track in the scene it races on it; off the track's road its top speed drops to offroad × maxSpeed.
+A car the player drives (or a driver does): up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost. 2D: a top-down car with grip and drift on its body; transform.rotation is its heading (0 = facing right, clockwise), so draw its sprite facing right. Needs a dynamic body in a world with gravity 0. 3D: Rapier's raycast vehicle, four wheels with suspension under a dynamic box body, its weight kept low so gas and corners do not tip it (a crash can; it then rights itself, see selfRight); rotation y is its heading (0 = facing -z); speeds in m/s (defaults maxSpeed 28, accel 12, brake 30, reverse 8, drag 3, turn 90). With a track in the scene it races on it; off the track's road its top speed drops to offroad × maxSpeed.
 
 Requires: `transform`, `body`.
 
@@ -526,6 +528,7 @@ Requires: `transform`, `body`.
 | `wheelRadius` | number ≥ 0 | `0.35` | 3D only: wheel radius in m. |
 | `suspension` | number ≥ 0 | `0.3` | 3D only: suspension rest length in m. |
 | `stiffness` | number ≥ 0 | `30` | 3D only: suspension stiffness: 20 soft, 50 sporty. |
+| `selfRight` | number ≥ 0 | `1` | 3D only: a car that lies on its roof or side, nearly still, for this many seconds is put back on its wheels where it lay, facing the same way. 0 = never. |
 
 ## driver
 
@@ -541,7 +544,7 @@ Requires: `transform`, `body`, `vehicle`.
 
 ## track
 
-A line of points: a race track or a path. As a track (laps > 0) racers (vehicles) pass its gates in order: point 0 is the start and finish line, then every "every"-th point; crossing a gate's line within width / 2 of its point counts. Fires "gate", "lap" (with its time) and "finish" (with the place); world.race has each racer's lap, place and best lap. When the player finishes in winPlace or better the scene is won, worse is game over. As a path (laps 0) it is what "follow" walks along (tower-defense enemies, rails). In 3D points are [x, y, z] in metres on the ground (x/z).
+A line of points: a race track or a path. As a track (laps > 0) racers (vehicles) pass its gates in order: point 0 is the start and finish line, then every "every"-th point; crossing a gate's line within width / 2 of its point counts (any part of the racer on the road; a driver that misses a gate goes back through it). Fires "gate", "lap" (with its time) and "finish" (with the place); world.race has each racer's lap, place, best lap and next (the index of the point whose gate it must pass next). When the player finishes in winPlace or better the scene is won, worse is game over. As a path (laps 0) it is what "follow" walks along (tower-defense enemies, rails). In 3D points are [x, y, z] in metres on the ground (x/z).
 
 Requires: `transform`.
 
@@ -550,7 +553,7 @@ Requires: `transform`.
 | `points` | points [[x, y], ...] | **required** | [[x, y], ...] in px (3D: [[x, y, z], ...] in m), in driving order. Absolute positions in the world. |
 | `loop` | boolean | `true` | The last point joins the first (a circuit). false = from the first point to the last (a sprint, or a path). |
 | `laps` | number ≥ 0 | `3` | Laps to race (a sprint is 1). 0 = a path, not a race. |
-| `width` | number ≥ 0 | `0` | Width of the road. 0 = 160 px (3D: 12 m). Gates are this wide; beyond half of it from the line a vehicle is off the road. |
+| `width` | number ≥ 0 | `0` | Width of the road. 0 = 160 px (3D: 12 m). Gates are this wide (plus the racer's length); beyond half of it from the line a vehicle is off the road. |
 | `every` | number ≥ 1 | `1` | A gate every this many points (for long, finely drawn tracks). |
 | `winPlace` | number ≥ 0 | `0` | The player must finish in this place or better to win; worse is game over. 0 = finishing at all wins. |
 | `countdown` | number ≥ 0 | `0` | Seconds before the start: no vehicle moves until then (world.race.countdown counts down). |

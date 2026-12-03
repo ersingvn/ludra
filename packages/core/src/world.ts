@@ -72,7 +72,7 @@ import {
   type ShooterState,
 } from "./combat.ts";
 import { copyWaves, createSpawn, createWaves, currentWave, spawnBeforePhysics, updateWaves, type SpawnerState, type WaveDef, type WavesState } from "./spawn.ts";
-import { crashed, fly, lookAndWalk, newFlightState, thirdPersonPose, type Flight, type FlightState } from "./motion3d.ts";
+import { crashed, fly, lookAndWalk, newFlightState, thirdPersonPose, viewOf, type Flight, type FlightState } from "./motion3d.ts";
 import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type BeatEvent } from "./beat.ts";
 import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
 import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
@@ -1423,6 +1423,10 @@ export class World {
           "vehicle",
           { hidden: ["control"] },
         );
+      },
+      get look() {
+        const view = world.dimensions === 3 ? viewOf(e) : undefined;
+        return view ? Object.freeze({ yaw: view.yaw, pitch: view.pitch, eye: Object.freeze(view.eye), dir: Object.freeze(view.dir) }) : undefined;
       },
       get track() {
         if (!e.track) return undefined;

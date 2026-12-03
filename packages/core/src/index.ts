@@ -54,6 +54,7 @@ export { currentWave, unwinnableWaves, WAVES_REFERENCE, type Spawner, type WaveD
 export { drawHealth } from "./combat-ui.ts";
 export { gateIndices, nearestOnPath, pathShape, pointAlong, raceDistance, raceView, trackWidth, type FollowState, type PathShape, type RaceView, type Racer, type TrackState } from "./track.ts";
 export { normalizeDegrees, type Driver, type Vehicle, type VehicleControl, type VehicleState } from "./vehicle.ts";
+export { EYE_HEIGHT, viewOf } from "./motion3d.ts";
 export { beatView, chartNotes, type BeatState, type BeatView, type Judgement, type Note, type Tally } from "./beat.ts";
 export { RACE_CHOICES, racePlayer, solveRace, type RaceSolveOptions, type RaceSolveResult } from "./race.ts";
 export {

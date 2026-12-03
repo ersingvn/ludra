@@ -436,6 +436,7 @@ export class RapierPhysics implements PhysicsEngine {
       }
       // Snapping down a slope reports no collision: it still stands where it stood.
       b.standingOn ??= previous;
+      this.pressDown(link, host);
     }
     if (touching && b.vy > 0) b.vy = 0;
     // Bumped its head: stop rising. Only a ceiling counts (normals point at the player, y-up),
@@ -446,6 +447,16 @@ export class RapierPhysics implements PhysicsEngine {
       }
     }
     if (b.grounded && !wasGrounded) host.emit({ type: "land", entity: e.id, ...feet(e) });
+  }
+
+  /** A standing player's weight on the dynamic body under it, at its feet: seesaws tip. */
+  private pressDown(link: Link, host: PhysicsHost): void {
+    const e = link.entity;
+    const under = e.body!.standingOn ? this.links.get(e.body!.standingOn) : undefined;
+    const weight = e.platformer?.weight ?? 1;
+    if (!under || weight <= 0 || under.entity.body!.type !== "dynamic") return;
+    const down = link.collider.mass() * host.gravity * e.body!.gravityScale * weight * FIXED_DT;
+    under.body.applyImpulseAtPoint(toRapier(0, down), toRapier(e.transform.x, e.transform.y + e.body!.height / 2), true);
   }
 
   /**

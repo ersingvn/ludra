@@ -178,3 +178,22 @@ function wrap(a: number): number {
   if (d <= -180) d += 360;
   return d;
 }
+
+/** A character's eyes sit this share of its body's height above its centre (the first-person camera's height). */
+export const EYE_HEIGHT = 0.4;
+
+/**
+ * Where a 3D entity looks from and toward: a looking character from its eyes along its view
+ * (turn and pitch), a plane or ship from its centre along its nose. Undefined for anything else,
+ * which aims the way it faces. Shooters fire along it, and the first-person camera films it.
+ */
+export function viewOf(e: Entity): { eye: { x: number; y: number; z: number }; dir: { x: number; y: number; z: number }; yaw: number; pitch: number } | undefined {
+  const t = e.transform;
+  const looks = !!e.character && e.character.look !== "none";
+  if (!looks && !e.flight) return undefined;
+  const pitch = looks ? e.character!.pitch : t.rotationX;
+  const yaw = t.rotationY;
+  const cp = cos(pitch * DEG);
+  const eye = { x: t.x, y: t.y + (looks ? (e.body?.height ?? 1.8) * EYE_HEIGHT : 0), z: t.z };
+  return { eye, dir: { x: -sin(yaw * DEG) * cp, y: sin(pitch * DEG), z: -cos(yaw * DEG) * cp }, yaw, pitch };
+}
