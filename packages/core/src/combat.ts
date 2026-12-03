@@ -94,6 +94,8 @@ export interface Shooter {
   hitscan: boolean;
   damage: number;
   distance: number;
+  /** aim "target": shoot where a moving target will be. auto = lead what isn't a player. */
+  lead: "auto" | "always" | "never";
 }
 
 export interface ShooterState extends Omit<Shooter, "pattern"> {
@@ -173,6 +175,8 @@ export interface CombatHost {
   raycast(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, ignore: Entity[]): { entity: Entity; x: number; y: number; z?: number } | undefined;
   /** A prefab made into an entity (validated), with these components merged over it. Its id starts with `owner`. */
   spawn(prefab: string, components: Record<string, Record<string, unknown>>, owner: string): Entity;
+  /** How fast a prefab's projectile flies (its speed, or the default), or undefined when it has no projectile. */
+  projectileSpeed(prefab: string): number | undefined;
   random(): number;
   findPath(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, size: number): { x: number; y: number; z?: number }[] | undefined;
   /** world.pointer, once the game has pointer input (part B); undefined until then. */
@@ -401,12 +405,43 @@ function aimOf(host: CombatHost, e: Entity, s: ShooterState, target: Entity | un
     }
     case "stick":
       return (is3D(host) ? undefined : keys(host, e)) ?? facing;
-    case "target":
+    case "target": {
       if (!target) return undefined;
-      return unit(target.transform.x - e.transform.x, target.transform.y - e.transform.y, target.transform.z - e.transform.z) ?? facing;
+      const lead = s.lead === "always" || (s.lead === "auto" && !host.isPlayer(target)) ? leadTime(host, e, s, target) : 0;
+      const v = target.body ?? { vx: 0, vy: 0, vz: 0 };
+      const t = target.transform;
+      return unit(t.x + v.vx * lead - e.transform.x, t.y + v.vy * lead - e.transform.y, t.z + v.vz * lead - e.transform.z) ?? facing;
+    }
     default:
       return facing;
   }
+}
+
+/**
+ * Seconds until a shot meets a target that keeps its velocity: the smallest t > 0 with
+ * |P + V t| = speed × t. 0 (aim straight at it) for hitscan, a still target, or one too fast to catch.
+ */
+function leadTime(host: CombatHost, e: Entity, s: ShooterState, target: Entity): number {
+  const speed = s.hitscan ? undefined : host.projectileSpeed(s.projectile);
+  const b = target.body;
+  if (!speed || !b) return 0;
+  const px = target.transform.x - e.transform.x;
+  const py = target.transform.y - e.transform.y;
+  const pz = target.transform.z - e.transform.z;
+  const a = b.vx * b.vx + b.vy * b.vy + b.vz * b.vz - speed * speed;
+  const bb = 2 * (px * b.vx + py * b.vy + pz * b.vz);
+  const c = px * px + py * py + pz * pz;
+  let t: number;
+  if (Math.abs(a) < 1e-9) t = bb < 0 ? -c / bb : 0;
+  else {
+    const disc = bb * bb - 4 * a * c;
+    if (disc < 0) return 0;
+    const root = Math.sqrt(disc);
+    const t1 = (-bb - root) / (2 * a);
+    const t2 = (-bb + root) / (2 * a);
+    t = t1 > 0 && t2 > 0 ? Math.min(t1, t2) : Math.max(t1, t2);
+  }
+  return t > 0 && Number.isFinite(t) ? t : 0;
 }
 
 /** One volley: the pattern's shots around `aim`, turned by its spin so far. */

@@ -55,6 +55,33 @@ export interface ScriptEntity {
   readonly maxHealth: number | undefined;
   /** Seconds left of a player's respawn grace (world.respawnGrace): enemies and hits leave it alone and the engine blinks its sprite. 0 otherwise. */
   readonly grace: number;
+  /** Its health's team ("player", "enemy"...), or undefined without health: who is friend and who is foe. */
+  readonly team: string | undefined;
+  /**
+   * Its `gridMove`, or undefined. Read: col, row (its cell), player. Writable: kind (turn a gem into a special
+   * one), ai, attack, push, pushable, slide, solid, speed, every.
+   */
+  readonly gridMove:
+    | { kind: string; ai: "none" | "chase" | "flee" | "wander"; attack: number; push: boolean; pushable: boolean; slide: boolean; solid: boolean; speed: number; every: number; readonly col: number; readonly row: number; readonly player: boolean; readonly repeat: number }
+    | undefined;
+  /**
+   * Its `melee`, or undefined. Read: phase ("ready", "windup", "active", "recovery": telegraph a wind-up while
+   * phase is "windup") and timer (frames left in it). Writable: damage, reach, width, height, windup, active,
+   * recovery, knockback.
+   */
+  readonly melee:
+    | { damage: number; reach: number; width: number; height: number; windup: number; active: number; recovery: number; knockback: number; readonly phase: "ready" | "windup" | "active" | "recovery"; readonly timer: number; readonly trigger: string; readonly to: string[] }
+    | undefined;
+  /**
+   * Its `flight` (3D), or undefined. Read: now (forward speed this frame, m/s; a plane never goes below minSpeed:
+   * warn of a stall as now nears it), mode. Writable tuning: speed (cruise), minSpeed, maxSpeed, accel,
+   * pitchRate, rollRate, yawRate, invertY, crash.
+   */
+  readonly flight:
+    | { speed: number; minSpeed: number; maxSpeed: number; accel: number; pitchRate: number; rollRate: number; yawRate: number; invertY: boolean; crash: boolean; readonly now: number; readonly mode: "plane" | "ship" }
+    | undefined;
+  /** Its `clickable`, or undefined. Writable: enabled (ignore the pointer for now), drag, return, snap, select. */
+  readonly clickable: { drag: boolean; return: boolean; snap: number; select: boolean; enabled: boolean } | undefined;
   /**
    * Data kept between frames. Use JSON values only. Tests can read it as
    * `<id>.state.<key>`, for example `"door.state.open == true"`.
@@ -66,11 +93,11 @@ export interface ScriptEntity {
   readonly ui: { text: string; value: string; enabled: boolean; visible: boolean; color: string; background: string; image: string; max: number; readonly type: string } | undefined;
   /**
    * Its `shooter`, or undefined. Writable, for boss phases and power-ups: projectile (a prefab), rate, aim,
-   * trigger, target, range, offset, delay, damage, distance, hitscan and pattern.count / spread / spin.
+   * trigger, target, range, offset, delay, damage, distance, hitscan, lead and pattern.count / spread / spin.
    * Read-only: shots (fired so far) and cooldown (frames until the next).
    */
   readonly shooter:
-    | { projectile: string; rate: number; aim: string | number; trigger: "" | "action" | "jump" | "always"; target: string; range: number; offset: number; delay: number; damage: number; distance: number; hitscan: boolean; readonly pattern: { count: number; spread: number; spin: number }; readonly shots: number; readonly cooldown: number }
+    | { projectile: string; rate: number; aim: string | number; trigger: "" | "action" | "jump" | "always"; target: string; range: number; offset: number; delay: number; damage: number; distance: number; hitscan: boolean; lead: "auto" | "always" | "never"; readonly pattern: { count: number; spread: number; spin: number }; readonly shots: number; readonly cooldown: number }
     | undefined;
   /**
    * Its `vehicle`, or undefined. Read: speed (forward, px/s or m/s), steer, drifting, driftTime, boostLeft, offTrack.
@@ -268,6 +295,9 @@ export interface ScriptPile {
 /** The scene grid as scripts see it. Cells are { col, row } from the top-left; a step is one cell. */
 export interface ScriptGrid {
   readonly cell: number;
+  /** The top-left corner of cell (0, 0), in px (the scene grid's x and y). */
+  readonly x: number;
+  readonly y: number;
   readonly columns: number;
   readonly rows: number;
   /** Moves the player has made (undone ones taken off). */
@@ -533,11 +563,17 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
               shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
               vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
+              team (read): its health's team, for friend or foe (world.all("health").filter(e => e.team !== self.team))
+              gridMove { col, row, player (read); kind, ai, attack, push, pushable, slide, solid, speed, every (write) }
+              melee { phase "ready" | "windup" | "active" | "recovery", timer (read): telegraph the wind-up;
+                      damage, reach, width, height, windup, active, recovery, knockback (write) }
+              flight { now (forward speed, read; a plane never drops below minSpeed); speed, minSpeed, maxSpeed, accel, ... (write) }
+              clickable { enabled, drag, return, snap, select }: writable (enabled = false ignores the pointer)
               track { points, loop, laps, width, ... } (read-only copy)
 ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
               selected, select(entities)   what clickable { select: true } things are selected (click or box)
               deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
-              grid              cell, columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+              grid              cell, x, y (cell 0,0's corner), columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
                                 free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
                                 matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
               undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")

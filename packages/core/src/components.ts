@@ -338,6 +338,13 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       aim: { type: "string", default: "facing", description: 'facing, pointer, stick, target, or a number of degrees (see above), e.g. "aim": -90.' },
       trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player, always for anything else.' },
       target: { type: "string", default: "", description: 'aim target and range: an entity id or a team. "" = the nearest thing it can hurt.' },
+      lead: {
+        type: "enum",
+        values: ["auto", "always", "never"],
+        default: "auto",
+        description:
+          'aim "target" with projectiles: shoot where a moving target will be when the shot gets there, from its velocity and the projectile speed. auto = lead anything but a player (towers hit fast creeps; enemies still aim straight at the player, which is fair); always; never.',
+      },
       range: { type: "number", min: 0, default: 0, description: "Only fires when its target is this close (towers, turrets, enemies that wait). 0 = any distance." },
       pattern: { type: "object", default: {}, description: '{ "count": shots per volley, "spread": degrees they fan over (360 = a ring), "spin": degrees per second the pattern turns }. E.g. { "count": 12, "spread": 360, "spin": 40 } spirals.' },
       offset: { type: "number", min: 0, default: 0, description: "How far ahead of its center shots appear. 0 = just outside its body." },
@@ -680,7 +687,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       return: { type: "boolean", default: false, description: "Dropped where nothing takes it (no pile or slot), it goes back to where the drag began." },
       snap: { type: "number", min: 0, default: 0, description: "Dropped, it lands on the nearest multiple of this many px (a board's cell). 0 = where it was let go." },
       select: { type: "boolean", default: false, description: "A click or a selection box selects it (strategy games): world.selected." },
-      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts can't change it yet; remove and spawn instead." },
+      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts change it: self.clickable.enabled = false." },
     },
   },
   ui: {

@@ -234,3 +234,66 @@ describe("ctx.events", () => {
   });
 });
 
+describe("component views (v1.0 fix E)", () => {
+  test("team, gridMove, melee phase, clickable.enabled and grid x/y are there for scripts", () => {
+    const seen: Record<string, unknown> = {};
+    const probe: Script = {
+      update({ self, world }) {
+        const gem = world.get("gem")!;
+        if (world.frame === 1) {
+          seen.team = world.get("brute")!.team;
+          seen.noTeam = gem.team;
+          seen.kind = gem.gridMove!.kind;
+          seen.cell = [gem.gridMove!.col, gem.gridMove!.row];
+          gem.gridMove!.kind = "star";
+          world.get("button")!.clickable!.enabled = false;
+          seen.grid = [world.grid!.x, world.grid!.y];
+          assert.throws(() => (gem.gridMove!.ai = "fly" as "chase"), /gridMove.ai must be/);
+          assert.throws(() => ((gem.gridMove as { col: number }).col = 3), /can't be changed/);
+        }
+        const phase = world.get("brute")!.melee!.phase;
+        if (phase === "windup") seen.windup = true;
+        void self;
+      },
+    };
+    const scene: SceneDef = {
+      world: { width: 400, height: 400, gravity: 0 },
+      grid: { cell: 40, x: 20, y: 10 },
+      entities: [
+        { id: "probe", components: { transform: { x: 0, y: 0 }, script: { src: "probe.ts" } } },
+        { id: "gem", components: { transform: { x: 40, y: 30 }, sprite: { width: 30, height: 30 }, gridMove: { kind: "red" } } },
+        { id: "button", components: { transform: { x: 300, y: 300 }, sprite: { width: 40, height: 40 }, clickable: {} } },
+        { id: "hero", components: { transform: { x: 200, y: 200 }, body: { type: "kinematic", width: 20, height: 20 }, topdown: {}, health: { max: 9 } } },
+        { id: "brute", components: { transform: { x: 172, y: 200 }, body: { type: "kinematic", width: 20, height: 20 }, health: { max: 3, team: "enemy" }, melee: { windup: 0.3 } } },
+      ],
+    };
+    const world = new World(scene, { scripts: { "probe.ts": probe } });
+    simulate(world, InputScript.parse("wait:2f, click:300,300"), 40);
+    assert.equal(seen.team, "enemy");
+    assert.equal(seen.noTeam, undefined);
+    assert.equal(seen.kind, "red");
+    assert.deepEqual(seen.cell, [0, 0]);
+    assert.equal(world.get("gem")!.gridMove!.kind, "star");
+    assert.deepEqual(seen.grid, [20, 10]);
+    assert.equal(world.events.filter((e) => e.type === "click").length, 0, "a disabled clickable ignores the click");
+    assert.equal(seen.windup, true, "the brute's wind-up is readable");
+  });
+
+  test("flight: now is readable, tuning writable, the rest refused", () => {
+    const seen: number[] = [];
+    const pilot: Script = {
+      update({ self }) {
+        seen.push(self.flight!.now);
+        self.flight!.maxSpeed = 30;
+        assert.throws(() => ((self.flight as { now: number }).now = 5), /can't be changed/);
+      },
+    };
+    const world = new World(
+      { world: { gravity: 0 }, entities: [{ id: "p", components: { transform: { x: 0, y: 0 }, body: { type: "dynamic", width: 2, height: 1 }, flight: { speed: 20 }, script: { src: "pilot.ts" } } }] },
+      { scripts: { "pilot.ts": pilot } },
+    );
+    world.step(new Set());
+    assert.deepEqual(seen, [20]);
+    assert.equal(world.get("p")!.flight!.maxSpeed, 30);
+  });
+});

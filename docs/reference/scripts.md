@@ -29,11 +29,17 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
               shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
               vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
+              team (read): its health's team, for friend or foe (world.all("health").filter(e => e.team !== self.team))
+              gridMove { col, row, player (read); kind, ai, attack, push, pushable, slide, solid, speed, every (write) }
+              melee { phase "ready" | "windup" | "active" | "recovery", timer (read): telegraph the wind-up;
+                      damage, reach, width, height, windup, active, recovery, knockback (write) }
+              flight { now (forward speed, read; a plane never drops below minSpeed); speed, minSpeed, maxSpeed, accel, ... (write) }
+              clickable { enabled, drag, return, snap, select }: writable (enabled = false ignores the pointer)
               track { points, loop, laps, width, ... } (read-only copy)
 ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
               selected, select(entities)   what clickable { select: true } things are selected (click or box)
               deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
-              grid              cell, columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+              grid              cell, x, y (cell 0,0's corner), columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
                                 free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
                                 matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
               undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")

@@ -935,6 +935,12 @@ export class World {
       get cell() {
         return host().grid.cell;
       },
+      get x() {
+        return host().grid.x;
+      },
+      get y() {
+        return host().grid.y;
+      },
       get columns() {
         return host().grid.columns;
       },
@@ -1419,6 +1425,48 @@ export class World {
       get grace() {
         return (e.grace ?? 0) * FIXED_DT;
       },
+      get team() {
+        return e.health?.team;
+      },
+      get gridMove() {
+        if (!e.gridMove) return undefined;
+        return world.componentView(
+          e.gridMove,
+          { kind: "string", ai: "string", attack: "number", push: "boolean", pushable: "boolean", slide: "boolean", solid: "boolean", speed: "number", every: "number" },
+          "gridMove",
+          {
+            hidden: ["fromX", "fromY", "glide", "glideFrames", "buffered", "held", "aiLeft"],
+            check: (key, value) => {
+              if (key === "ai" && !["none", "chase", "flee", "wander"].includes(value as string)) return 'gridMove.ai must be "none", "chase", "flee" or "wander".';
+              if ((key === "attack" || key === "speed") && (value as number) < 0) return `gridMove.${key} can't be below 0.`;
+              if (key === "every" && (value as number) < 0.02) return "gridMove.every must be at least 0.02 seconds.";
+              return undefined;
+            },
+          },
+        );
+      },
+      get melee() {
+        if (!e.melee) return undefined;
+        return world.componentView(
+          e.melee,
+          { damage: "number", reach: "number", width: "number", height: "number", windup: "number", active: "number", recovery: "number", knockback: "number" },
+          "melee",
+          { hidden: ["hit", "queued"], check: (key, value) => ((value as number) < 0 ? `melee.${key} can't be below 0.` : undefined) },
+        );
+      },
+      get flight() {
+        if (!e.flight) return undefined;
+        return world.componentView(
+          e.flight,
+          { speed: "number", minSpeed: "number", maxSpeed: "number", accel: "number", pitchRate: "number", rollRate: "number", yawRate: "number", invertY: "boolean", crash: "boolean" },
+          "flight",
+          { hidden: ["wanted"], check: (key, value) => (typeof value === "number" && value < 0 ? `flight.${key} can't be below 0.` : undefined) },
+        );
+      },
+      get clickable() {
+        if (!e.clickable) return undefined;
+        return world.componentView(e.clickable, { drag: "boolean", return: "boolean", snap: "number", select: "boolean", enabled: "boolean" }, "clickable");
+      },
       get maxHealth() {
         return e.health?.max;
       },
@@ -1436,7 +1484,7 @@ export class World {
         if (!e.shooter) return undefined;
         return world.componentView(
           e.shooter,
-          { projectile: "string", rate: "number", aim: "string|number", trigger: "string", target: "string", range: "number", offset: "number", delay: "number", damage: "number", distance: "number", hitscan: "boolean" },
+          { projectile: "string", rate: "number", aim: "string|number", trigger: "string", target: "string", range: "number", offset: "number", delay: "number", damage: "number", distance: "number", hitscan: "boolean", lead: "string" },
           "shooter",
           {
             nested: { pattern: { count: "number", spread: "number", spin: "number" } },
@@ -1448,6 +1496,7 @@ export class World {
               if (key === "trigger" && !["", "action", "jump", "always"].includes(value as string)) return 'shooter.trigger must be "", "action", "jump" or "always".';
               if (key === "aim" && typeof value === "string" && !["facing", "pointer", "stick", "target"].includes(value)) return 'shooter.aim must be "facing", "pointer", "stick", "target" or degrees.';
               if (key === "rate" && (value as number) <= 0) return "shooter.rate must be above 0.";
+              if (key === "lead" && !["auto", "always", "never"].includes(value as string)) return 'shooter.lead must be "auto", "always" or "never".';
               return undefined;
             },
           },
@@ -1970,6 +2019,10 @@ export class World {
       overlaps: (a, b, margin) => world.physics.overlaps(a, b, margin),
       raycast: (from, to, ignore) => world.physics.raycast(world.physicsHost, from, to, { ignore, sensors: true }),
       spawn: (prefab, components, owner) => world.spawnPrefab(prefab, components, owner),
+      projectileSpeed: (prefab) => {
+        const p = world.prefabs[prefab]?.components.projectile as { speed?: number } | undefined;
+        return p ? (p.speed ?? (world.dimensions === 3 ? 20 : 480)) : undefined;
+      },
       random: () => world.random(),
       findPath: (from, to, size) =>
         world.dimensions === 3 ? world.findPath3D(from, to, size, 1.8, defaultCell(size, true)) : findPath(world.navGrid(defaultCell(size, false), size / 2), from, to),

@@ -231,6 +231,26 @@ describe("shooters", () => {
     assert.deepEqual(events(turret, "shoot").map((e) => e.frame), [30, 60, 90], "after its delay, twice a second");
   });
 
+  test("aim target leads a moving target (lead auto: anything but a player), so towers hit fast creeps", () => {
+    const dart = { dart: { components: { body: { type: "kinematic", width: 6, height: 6, sensor: true }, projectile: { speed: 300, life: 2 }, damage: { amount: 1 } } } };
+    const runner: Script = { update: ({ self }) => void (self.vx = 160) };
+    const scene = (lead?: string) =>
+      arena(
+        [
+          rock("tower", 320, 60, { team: "player" }, { shooter: { projectile: "dart", rate: 2, aim: "target", ...(lead ? { lead } : {}) } }),
+          rock("creep", 60, 300, { max: 99, team: "enemy", invulnerable: 0 }, { script: { src: "runner.ts" } }),
+        ],
+        { prefabs: dart },
+      );
+    const scripts = new Map<string, Script>([["runner.ts", runner]]);
+    const hits = (w: World) => events(w, "hit").filter((e) => e.entity === "creep").length;
+    const led = run(scene(), "", 2.5, scripts);
+    const straight = run(scene("never"), "", 2.5, scripts);
+    assert.ok(hits(led) >= 4, `leading hits: ${hits(led)} of ${events(led, "shoot").length}`);
+    assert.ok(hits(straight) < hits(led), `straight shots miss more: ${hits(straight)} vs ${hits(led)}`);
+    assert.equal(run(scene(), "", 2.5, scripts).snapshot().entities.creep!.health, led.snapshot().entities.creep!.health, "deterministic");
+  });
+
   test("aim facing follows the keys a player last pressed; stick only while held", () => {
     const facing = run(arena([ship({ shooter: { projectile: "bolt", rate: 1, aim: "facing" } })], prefabs), "up:3f, action:2f", 0.2);
     assert.equal(angleOf(shots(facing)[0]!), -90);
