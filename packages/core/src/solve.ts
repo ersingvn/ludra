@@ -714,6 +714,8 @@ export function defaultChoices(player: Entity): Action[][] {
   }
   const moves: Action[][] = [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"]];
   if (player.character) return [...moves, ...moves.map((m) => [...m, "jump" as Action]), ...(trigger ? moves.map((m) => [...m, trigger]) : [])];
+  // A plane: pitch and bank, with the throttle (jump) open or eased.
+  if (player.flight) return [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"], ["jump"], ["jump", "left"], ["jump", "right"], ["jump", "up"], ["action"]];
   if (player.vehicle) return [[], ["up"], ["up", "left"], ["up", "right"], ["down"], ["down", "left"], ["down", "right"], ["up", "action", "left"], ["up", "action", "right"], ["up", "jump"]];
   if (trigger) return [...moves, ...moves.slice(1).map((m) => [...m, trigger]), [trigger]];
   return [...moves, ["action"]];

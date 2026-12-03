@@ -315,6 +315,9 @@ function reviewFairness(info: SceneInfo, add: Add, play: boolean): void {
   for (const crash of result.crashes) {
     add("issue", "proof", "R_CRASH", label, `Random play crashes a script: ${crash.message}`, `Reproduce it with ludra play --inputs "${crash.inputs}" and fix the script.`);
   }
+  for (const loop of result.deathLoops) {
+    add("issue", "fair", "R_DEATH_LOOP", label, `The player can die again and again at (${Math.round(loop.x)}, ${Math.round(loop.y)}): ${loop.deaths} deaths in a row to ${loop.cause}, each within half a second of the last.`, `See it with ludra play --inputs "${loop.inputs}". Respawn somewhere safe, give a moment of grace after respawning ("invulnerable"), or make what killed them stop hunting.`);
+  }
   for (const trap of result.softlocks) {
     const where = `(${trap.x}, ${trap.y}${trap.z !== undefined ? `, ${trap.z}` : ""})`;
     add("issue", "fair", "R_SOFTLOCK", label, `The player can get stuck at ${where}: from there the game can't be won, and nothing kills them.`, `See it with ludra play --inputs "${trap.inputs}" --screenshot end. Give a way out (a ladder, a spring, a lower ledge) or make it cost a life (a hazard, a fall limit).`);

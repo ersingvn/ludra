@@ -37,8 +37,9 @@ Usage
       --allow-deaths                           Accept routes that cost a life
       --seed 1                                 Seed for the search's own choices
       --json                                   Machine-readable output
-  ludra fuzz [folder] [options]                Play random sessions to find crashes, softlocks and where players die;
-                                               exit 1 on crashes, softlocks or a level that can't be won
+  ludra fuzz [folder] [options]                Play random sessions to find crashes, softlocks, death loops and where
+                                               players die (keys, the pointer, a plane or a rhythm chart);
+                                               exit 1 on crashes, softlocks, death loops or a level that can't be won
       --scene scenes/level-2.scene.json        Scene to play (default: the entry scene)
       --sessions 200                           How many sessions
       --seconds 60                             Longest session
