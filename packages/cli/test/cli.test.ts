@@ -325,7 +325,7 @@ describe("rapier physics through the CLI", () => {
     assert.equal(ludra("check", dir).code, 0);
     const played = ludra("play", dir, "--inputs", "up:1s", "--duration", "1s", "--watch", "hero", "--every", "1s");
     assert.equal(played.code, 0, played.out);
-    assert.match(played.out, / z +vx +vy +vz +grounded/, "play --watch shows z and vz for 3D scenes");
+    assert.match(played.out, / z +vx +vy +vz +yaw° +grounded/, "play --watch shows z, vz and the heading for 3D scenes");
     const { code, out } = ludra("test", dir);
     assert.equal(code, 0, out);
   });

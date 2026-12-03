@@ -69,6 +69,8 @@ async function main(argv: string[]): Promise<number> {
       test: { type: "boolean" },
       mark: { type: "string" },
       from: { type: "string" },
+      carry: { type: "string" },
+      events: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
