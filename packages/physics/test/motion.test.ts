@@ -80,6 +80,52 @@ describe("3D vehicle (Rapier raycast vehicle)", () => {
     assert.ok(finish, `events: ${w.events.filter((e) => e.type !== "gate").map((e) => e.type).join(",")}; ai at ${JSON.stringify(w.get("ai")!.transform)}`);
   });
 
+  test("a driver that missed a gate goes back through it, and finishes", () => {
+    const s = scene3D([
+      { id: "loop", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0, 0], [0, 0, -60], [10, 0, -80], [30, 0, -88], [50, 0, -80], [60, 0, -60], [60, 0, 0], [50, 0, 20], [30, 0, 28], [10, 0, 20]], laps: 1, width: 14, every: 1 } } },
+      car3D("ai", 0, 4, { driver: { skill: 1 } }),
+    ]);
+    const w = new World(s);
+    const none = InputScript.parse("");
+    while (w.frame < 60) w.step(none.at(w.frame));
+    // Knocked wide past the first gate (z -60), off the road where it can't have passed it.
+    const ai = w.get("ai")!;
+    Object.assign(ai.transform, { x: 16, z: -66 });
+    while (w.frame < 60 * 40 && !w.events.some((e) => e.type === "finish")) w.step(none.at(w.frame));
+    assert.ok(w.events.some((e) => e.type === "gate" && e.entity === "ai" && (e as { gate: number }).gate === 1), "passed the gate it missed");
+    assert.ok(w.events.some((e) => e.type === "finish" && e.entity === "ai"), `finished; it is at ${ai.transform.x.toFixed(1)}, ${ai.transform.z.toFixed(1)}`);
+  });
+
+  test("a race countdown holds the cars, then they drive (their bodies don't stay asleep)", () => {
+    const s = scene3D([
+      { id: "loop", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0, 0], [0, 0, -60], [60, 0, -60], [60, 0, 0]], laps: 1, width: 14, countdown: 3 } } },
+      car3D("you", -3, 4),
+      car3D("ai", 3, 4, { driver: { skill: 0.9 } }),
+    ]);
+    const w = run(s, "wait:3.2s, up:2s", 5.2);
+    assert.ok(w.get("you")!.transform.z < -10, `the player drove off: z ${w.get("you")!.transform.z}`);
+    assert.ok(w.get("ai")!.transform.z < -10, `so did the driver: z ${w.get("ai")!.transform.z}`);
+  });
+
+  test("a light car on the defaults neither wheelies nor rolls, and a car on its roof rights itself", () => {
+    const light = (id: string, extra: Record<string, unknown> = {}): EntityDef => ({
+      id,
+      components: { transform: { x: 0, y: 1, z: 0, ...extra }, body: { type: "dynamic", width: 1.4, height: 0.6, depth: 2.2 }, vehicle: {} },
+    });
+    let worst = 0;
+    const w = new World(scene3D([light("car")]));
+    simulate(w, InputScript.parse("up:3s, up+right:2s, up+left:1s, up+right+action:2s"), 8 * 60, (world) => {
+      const t = world.get("car")!.transform;
+      worst = Math.max(worst, Math.abs(t.rotationX), Math.abs(t.rotation));
+    });
+    assert.ok(worst < 10, `tipped at most ${worst.toFixed(1)}°`);
+    const roof = run(scene3D([light("car", { y: 1.5, rotation: { x: 0, y: 30, z: 180 } })]), "wait:2.5s", 2.5).get("car")!;
+    assert.ok(Math.abs(roof.transform.rotation) < 5 && Math.abs(roof.transform.rotationX) < 5, `upright: ${roof.transform.rotationX}, ${roof.transform.rotation}`);
+    assert.ok(Math.abs(roof.transform.rotationY - 30) < 2 || Math.abs(roof.transform.rotationY + 150) < 2, `same heading line: ${roof.transform.rotationY}`);
+    const stays = run(scene3D([{ ...light("car", { y: 1.5, rotation: { x: 0, y: 30, z: 180 } }), components: { ...light("car", { y: 1.5, rotation: { x: 0, y: 30, z: 180 } }).components, vehicle: { selfRight: 0 } } }]), "wait:2.5s", 2.5).get("car")!;
+    assert.ok(Math.abs(stays.transform.rotation) > 90, "selfRight 0 leaves it on its roof");
+  });
+
   test("saved bit for bit mid-drive", () => {
     const s = scene3D([car3D("car", 0, 0)]);
     restoresExactly(() => new World(s), "up:2s, up+right:1s, up+action+left:1s, down:1s", 100, 330);

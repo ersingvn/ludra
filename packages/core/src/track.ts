@@ -167,6 +167,14 @@ export function gateIndices(t: Pick<Track, "points" | "loop" | "every">): number
   return gates;
 }
 
+/** How far past a gate's line a point is (negative: before it), along the way the gate faces. */
+export function pastGate(t: TrackState, index: number, at: { x: number; y: number; z?: number }, is3D: boolean): number {
+  const g = flat(pt(t.points[index], is3D), is3D);
+  const h = flat(at as P, is3D);
+  const dir = gateDirection(t, index, is3D);
+  return (h.a - g.a) * dir.a + (h.b - g.b) * dir.b;
+}
+
 /** The way a gate faces (along the track there), on the ground. */
 function gateDirection(t: TrackState, index: number, is3D: boolean): { a: number; b: number } {
   const n = t.points.length;
@@ -208,7 +216,8 @@ export function newRacer(e: Entity, frame: number): Racer {
 
 /**
  * Gates, laps and places, once a frame after physics. A racer passes a gate by crossing its line
- * (square to the track, width / 2 to each side of its point) going forward. The race starts at the
+ * (square to the track, width / 2 to each side of its point, plus half the racer's own length: any
+ * part of it on the road counts) going forward. The race starts at the
  * start line: a lap is done crossing it again after every other gate.
  */
 export function updateTracks(host: TrackHost): void {
@@ -247,7 +256,9 @@ export function updateTracks(host: TrackHost): void {
       const now = (h.a - g.a) * dir.a + (h.b - g.b) * dir.b;
       const then = (o.a - g.a) * dir.a + (o.b - g.b) * dir.b;
       const side = Math.abs(-(h.a - g.a) * dir.b + (h.b - g.b) * dir.a);
-      if (!(then < 0 && now >= 0 && side <= half)) continue;
+      const b = e.body;
+      const reach = b ? Math.max(b.width, is3D ? b.depth || b.width : b.height) / 2 : 0;
+      if (!(then < 0 && now >= 0 && side <= half + reach)) continue;
       // Through the gate.
       const where = is3D ? { x: gp.x, y: gp.y, z: gp.z } : { x: gp.x, y: gp.y };
       const position = gates.indexOf(r.next);
@@ -427,7 +438,8 @@ export function updateFollowers(host: FollowHost): void {
 export interface RaceView {
   laps: number;
   countdown: number;
-  racers: { id: string; lap: number; place: number; best: number; finished: boolean; laps: number[] }[];
+  /** next: the index (into the track's points) of the gate it must pass next. */
+  racers: { id: string; lap: number; place: number; best: number; finished: boolean; laps: number[]; next: number }[];
 }
 
 export function raceView(entities: readonly Entity[], frame: number): RaceView | undefined {
@@ -438,7 +450,7 @@ export function raceView(entities: readonly Entity[], frame: number): RaceView |
     laps: t.loop ? t.laps : 1,
     countdown: Math.max(0, round3(t.countdown - frame * FIXED_DT)),
     racers: Object.entries(t.racers)
-      .map(([id, r]) => ({ id, lap: r.lap, place: r.place, best: r.best, finished: r.finished >= 0, laps: [...r.laps] }))
+      .map(([id, r]) => ({ id, lap: r.lap, place: r.place, best: r.best, finished: r.finished >= 0, laps: [...r.laps], next: r.next }))
       .sort((a, b) => a.place - b.place),
   };
 }

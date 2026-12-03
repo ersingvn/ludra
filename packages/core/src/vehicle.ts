@@ -7,7 +7,7 @@
  */
 import { atan2, cos, sin } from "./dmath.ts";
 import { FIXED_DT } from "./time.ts";
-import { nearestOnPath, pathShape, pointAlong, raceDistance, trackWidth, type TrackState } from "./track.ts";
+import { nearestOnPath, pastGate, pathShape, pointAlong, raceDistance, trackWidth, type TrackState } from "./track.ts";
 import type { Action } from "./types.ts";
 import type { Entity } from "./world.ts";
 
@@ -29,6 +29,8 @@ export interface Vehicle {
   wheelRadius: number;
   suspension: number;
   stiffness: number;
+  /** 3D only: seconds on its roof or side, nearly still, before it is put back on its wheels (0 = never). */
+  selfRight: number;
 }
 
 /** What the vehicle is told to do this frame, by the keys or a driver. */
@@ -59,6 +61,10 @@ export interface VehicleState extends Vehicle {
   driftDir: number;
   /** Off the track's road this frame: top speed times `offroad`. */
   offTrack: boolean;
+  /** 3D: frames it has lain on its roof or side, nearly still. */
+  upsideDown: number;
+  /** A driver going back for the gate it missed: that gate's index, else -1. */
+  backFor: number;
   control: VehicleControl;
 }
 
@@ -84,7 +90,7 @@ const MINI_TURBO = 0.5;
 export const NO_CONTROL: VehicleControl = { throttle: 0, steer: 0, drift: false, boost: false, limit: 1 };
 
 export function newVehicleState(v: Vehicle): VehicleState {
-  return { ...v, speed: 0, steer: 0, boostLeft: 0, boostsLeft: v.boosts, drifting: false, driftTime: 0, driftDir: 0, offTrack: false, control: { ...NO_CONTROL } };
+  return { ...v, speed: 0, steer: 0, boostLeft: 0, boostsLeft: v.boosts, drifting: false, driftTime: 0, driftDir: 0, offTrack: false, upsideDown: 0, backFor: -1, control: { ...NO_CONTROL } };
 }
 
 /** The player's controls from the keys: up gas, down brake and reverse, left/right steer, action drift, jump boost. */
@@ -212,13 +218,26 @@ export function driverControl(e: Entity, track: Entity, player: Entity | undefin
   const here = nearestOnPath(shape, e.transform, is3D);
   const speed = Math.abs(v.speed);
   const ahead = Math.max(half, speed * 0.45);
-  // Never aim past the next gate: a driver that went wide of one turns back for it.
+  // Never aim past the next gate. A driver that went wide of one and is already past its line
+  // (a gate counts only crossed on the road) goes back behind it, then drives through it.
   let reach = here.along + ahead;
+  let missed = false;
+  let lining = false;
   const racer = t.racers[e.id];
   if (racer && t.laps > 0) {
     const gateAt = racer.next === 0 && t.loop ? shape.length : (shape.at[racer.next] ?? shape.length);
     const gap = gateAt - here.along;
-    if (gap > -shape.length / 2 && gap < shape.length / 2) reach = Math.min(reach, gateAt + half * 0.5);
+    if (gap > -shape.length / 2 && gap < shape.length / 2) {
+      // Past its line (not merely past it along the road, which differs near the gate): it goes
+      // back until it is well behind the line, with room to turn and line up through the gate.
+      const past = pastGate(t, racer.next, e.transform, is3D);
+      if (gap < 0 && past > half * 0.25) v.backFor = racer.next;
+      else if (v.backFor !== racer.next || past < -half * 3) v.backFor = -1;
+      missed = v.backFor === racer.next;
+      // Just behind a gate and facing away from it (back from a miss): it turns round slowly.
+      lining = past <= 0 && past > -half * 4 && gap > 0 && gap < half * 4;
+      reach = missed ? gateAt - half * 4 : Math.min(reach, gateAt + half * 0.5);
+    }
   }
   const target = pointAlong(shape, reach, is3D);
   const near = pointAlong(shape, here.along, is3D);
@@ -249,7 +268,9 @@ export function driverControl(e: Entity, track: Entity, player: Entity | undefin
     rubber = 1 + Math.max(-1, Math.min(1, gap / (half * 8))) * d.rubberBand;
   }
   const limit = (0.7 + 0.3 * d.skill) * rubber;
-  const wanted = Math.min(v.maxSpeed * limit, cornerSpeed);
+  let wanted = Math.min(v.maxSpeed * limit, cornerSpeed);
+  // Turning back for a missed gate, or round to it: slow, to turn tight.
+  if (missed || (lining && Math.abs(diff) > 60)) wanted = Math.min(wanted, v.maxSpeed * 0.35);
   const throttle = speed < wanted - v.maxSpeed * 0.02 ? 1 : speed > wanted + v.maxSpeed * 0.08 ? -1 : 0;
   return { throttle, steer, drift: false, boost: false, limit };
 }

@@ -8,7 +8,7 @@ import type { ComponentSpec } from "./components.ts";
 export const MOTION_COMPONENTS = {
   vehicle: {
     description:
-      'A car the player drives (or a driver does): up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost. 2D: a top-down car with grip and drift on its body; transform.rotation is its heading (0 = facing right, clockwise), so draw its sprite facing right. Needs a dynamic body in a world with gravity 0. 3D: Rapier\'s raycast vehicle, four wheels with suspension under a dynamic box body; rotation y is its heading (0 = facing -z); speeds in m/s (defaults maxSpeed 28, accel 12, brake 30, reverse 8, drag 3, turn 90). With a track in the scene it races on it; off the track\'s road its top speed drops to offroad × maxSpeed.',
+      'A car the player drives (or a driver does): up = gas, down = brake then reverse, left/right = steer, action = drift (hold it through a corner; a long drift gives a short boost when it ends), jump = boost. 2D: a top-down car with grip and drift on its body; transform.rotation is its heading (0 = facing right, clockwise), so draw its sprite facing right. Needs a dynamic body in a world with gravity 0. 3D: Rapier\'s raycast vehicle, four wheels with suspension under a dynamic box body, its weight kept low so gas and corners do not tip it (a crash can; it then rights itself, see selfRight); rotation y is its heading (0 = facing -z); speeds in m/s (defaults maxSpeed 28, accel 12, brake 30, reverse 8, drag 3, turn 90). With a track in the scene it races on it; off the track\'s road its top speed drops to offroad × maxSpeed.',
     requires: ["transform", "body"],
     fields: {
       maxSpeed: { type: "number", min: 0, default: 420, description: "Top speed in px/s (3D: m/s)." },
@@ -27,6 +27,7 @@ export const MOTION_COMPONENTS = {
       wheelRadius: { type: "number", min: 0, default: 0.35, description: "3D only: wheel radius in m." },
       suspension: { type: "number", min: 0, default: 0.3, description: "3D only: suspension rest length in m." },
       stiffness: { type: "number", min: 0, default: 30, description: "3D only: suspension stiffness: 20 soft, 50 sporty." },
+      selfRight: { type: "number", min: 0, default: 1, description: "3D only: a car that lies on its roof or side, nearly still, for this many seconds is put back on its wheels where it lay, facing the same way. 0 = never." },
     },
   },
   driver: {
@@ -41,13 +42,13 @@ export const MOTION_COMPONENTS = {
   },
   track: {
     description:
-      'A line of points: a race track or a path. As a track (laps > 0) racers (vehicles) pass its gates in order: point 0 is the start and finish line, then every "every"-th point; crossing a gate\'s line within width / 2 of its point counts. Fires "gate", "lap" (with its time) and "finish" (with the place); world.race has each racer\'s lap, place and best lap. When the player finishes in winPlace or better the scene is won, worse is game over. As a path (laps 0) it is what "follow" walks along (tower-defense enemies, rails). In 3D points are [x, y, z] in metres on the ground (x/z).',
+      'A line of points: a race track or a path. As a track (laps > 0) racers (vehicles) pass its gates in order: point 0 is the start and finish line, then every "every"-th point; crossing a gate\'s line within width / 2 of its point counts (any part of the racer on the road; a driver that misses a gate goes back through it). Fires "gate", "lap" (with its time) and "finish" (with the place); world.race has each racer\'s lap, place, best lap and next (the index of the point whose gate it must pass next). When the player finishes in winPlace or better the scene is won, worse is game over. As a path (laps 0) it is what "follow" walks along (tower-defense enemies, rails). In 3D points are [x, y, z] in metres on the ground (x/z).',
     requires: ["transform"],
     fields: {
       points: { type: "points", description: "[[x, y], ...] in px (3D: [[x, y, z], ...] in m), in driving order. Absolute positions in the world." },
       loop: { type: "boolean", default: true, description: "The last point joins the first (a circuit). false = from the first point to the last (a sprint, or a path)." },
       laps: { type: "number", min: 0, default: 3, description: "Laps to race (a sprint is 1). 0 = a path, not a race." },
-      width: { type: "number", min: 0, default: 0, description: "Width of the road. 0 = 160 px (3D: 12 m). Gates are this wide; beyond half of it from the line a vehicle is off the road." },
+      width: { type: "number", min: 0, default: 0, description: "Width of the road. 0 = 160 px (3D: 12 m). Gates are this wide (plus the racer's length); beyond half of it from the line a vehicle is off the road." },
       every: { type: "number", min: 1, default: 1, description: "A gate every this many points (for long, finely drawn tracks)." },
       winPlace: { type: "number", min: 0, default: 0, description: "The player must finish in this place or better to win; worse is game over. 0 = finishing at all wins." },
       countdown: { type: "number", min: 0, default: 0, description: "Seconds before the start: no vehicle moves until then (world.race.countdown counts down)." },
