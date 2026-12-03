@@ -80,6 +80,10 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
       if (raw.world.fallLimit !== undefined && (typeof raw.world.fallLimit !== "number" || !Number.isFinite(raw.world.fallLimit))) {
         error("E_INVALID_WORLD", "world.fallLimit", `world.fallLimit must be a number (a height in metres), got ${describe(raw.world.fallLimit)}.`);
       }
+      const grace = raw.world.respawnGrace;
+      if (grace !== undefined && (typeof grace !== "number" || !Number.isFinite(grace) || grace < 0)) {
+        error("E_INVALID_WORLD", "world.respawnGrace", `world.respawnGrace must be a number of seconds (0 or more), got ${describe(grace)}.`, "Leave it out for 1 second; 0 turns it off.");
+      }
       const lives = raw.world.lives;
       if (lives !== undefined && (typeof lives !== "number" || !Number.isInteger(lives) || lives < 1)) {
         error("E_INVALID_WORLD", "world.lives", `world.lives must be a whole number of at least 1, got ${describe(lives)}.`, "Leave it out for unlimited retries.");

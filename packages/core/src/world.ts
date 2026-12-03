@@ -30,6 +30,7 @@ import {
   type Script,
   type ScriptContext,
   type ScriptEntity,
+  type ScriptEvent,
   type ScriptInput,
   type ScriptModules,
   type ScriptWorld,
@@ -62,6 +63,7 @@ import {
   heal,
   knocked,
   restoreHealth,
+  teamOf,
   type CombatEvent,
   type CombatHost,
   type DamageState,
@@ -176,6 +178,8 @@ export interface CharacterState extends Character {
 export interface ScriptState extends ScriptComponent {
   module: Script;
   started: boolean;
+  /** How many of world.events its update hooks have been shown (ctx.events). */
+  seen: number;
   /** Ids of entities touched last frame, so `touch` fires only when touching starts. */
   touching: Set<string>;
 }
@@ -196,6 +200,8 @@ export interface Entity {
   topdown?: Topdown;
   /** Where a player respawns after dying. */
   spawn?: { x: number; y: number; z: number };
+  /** Frames left of a player's respawn grace: hazards, hunters and hits leave it alone, and it blinks. */
+  grace?: number;
   collectible?: Collectible;
   patrol?: PatrolState;
   chase?: ChaseState;
@@ -554,6 +560,8 @@ export class World {
   progress: { exists: boolean; scene: string | undefined; resume: boolean };
   /** False when the scene opts out of saving (`"world": { "save": false }`). */
   readonly saves: boolean;
+  /** Frames a respawned player can't be hurt for (world.respawnGrace). */
+  readonly respawnGrace: number;
   /** What the player carries: item name → count. Carried to the next scene. Scripts use world.items. */
   readonly items: Record<string, number> = {};
   /** Story state: flag name → value. Carried to the next scene. */
@@ -622,6 +630,7 @@ export class World {
     this.deaths = options.carry?.deaths ?? 0;
     this.lives = options.carry?.lives ?? scene.world?.lives;
     this.saves = scene.world?.save !== false;
+    this.respawnGrace = Math.round((scene.world?.respawnGrace ?? 1) / FIXED_DT);
     this.progress = { exists: this.saves && (options.progress?.exists ?? false), scene: options.progress?.scene, resume: false };
     Object.assign(this.items, options.carry?.items);
     Object.assign(this.flags, options.carry?.flags);
@@ -692,6 +701,7 @@ export class World {
     let pressed: ReadonlySet<Action> = new Set([...input].filter((action) => !this.previousInput.has(action)));
     this.previousInput = new Set(input);
     this.frame++;
+    for (const e of this.entities) if (e.grace) e.grace--;
     this.updatePointer(input);
     if (this.over) {
       // Won or lost, buttons still answer: "Play again", "Next level", "Menu".
@@ -892,6 +902,14 @@ export class World {
       },
       get: (id) => world.get(id),
       event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: 0, y: 0 }), ...extra } as EventPayload),
+      attack: (by, target, amount) => {
+        const h = target.health;
+        if (!h || h.current <= 0 || target.removed) return false;
+        const host = world.combatHost();
+        if (teamOf(host, by) === h.team) return false;
+        applyDamage(host, target, amount, by, { by: by.id });
+        return true;
+      },
       win: (by, next) => {
         if (world.won) return;
         world.won = true;
@@ -1074,6 +1092,8 @@ export class World {
     const index = this.entities.indexOf(entity);
     if (index >= 0) this.entities.splice(index, 1);
     entity.removed = true;
+    // A destroyed unit leaves the selection (world.selected, snapshots), without a "select" event.
+    if (this.interaction.selected.includes(entity.id)) this.interaction.selected = this.interaction.selected.filter((id) => id !== entity.id);
     this.physics.remove(entity, this.physicsHost);
   }
 
@@ -1122,7 +1142,7 @@ export class World {
           "this script is not loaded. Hosts pass loaded modules as new World(scene, { scripts }); the CLI and browser runtime do this for you.",
         );
       }
-      entity.script = { ...resolved, params: { ...resolved.params }, module, started: false, touching: new Set() };
+      entity.script = { ...resolved, params: { ...resolved.params }, module, started: false, touching: new Set(), seen: this.events.length };
     }
     this.physics.add(entity, this.physicsHost);
     return entity;
@@ -1162,7 +1182,22 @@ export class World {
     const script = entity.script!;
     const fn = script.module[hook];
     if (!fn) return;
-    const ctx: ScriptContext = { self: this.handle(entity), world: this.api(), input: this.scriptInput, params: script.params, dt: FIXED_DT };
+    // What happened since this entity's last update (update moves the mark on; other hooks only look).
+    const from = script.seen;
+    const to = this.events.length;
+    if (hook === "update") script.seen = to;
+    const events = this.events;
+    let seen: ScriptEvent[] | undefined;
+    const ctx: ScriptContext = {
+      self: this.handle(entity),
+      world: this.api(),
+      input: this.scriptInput,
+      params: script.params,
+      dt: FIXED_DT,
+      get events() {
+        return (seen ??= events.slice(from, to).map((e) => scriptEvent(e, true)));
+      },
+    };
     this.run(entity, hook, () => (fn as (ctx: ScriptContext, other?: unknown) => void).call(script.module, ctx, other));
   }
 
@@ -1380,6 +1415,9 @@ export class World {
       },
       get health() {
         return e.health?.current;
+      },
+      get grace() {
+        return (e.grace ?? 0) * FIXED_DT;
       },
       get maxHealth() {
         return e.health?.max;
@@ -2243,7 +2281,7 @@ export class World {
       const target = c.target === "player" ? this.entities.find(isPlayer) : this.get(c.target);
       const lose = c.lose > 0 ? c.lose : c.sight * 1.5;
       const range = c.mode === "hunt" ? lose : c.sight;
-      const sees = !!target && target !== e && this.sees(e, target, range, c.seeThroughWalls);
+      const sees = !!target && target !== e && !target.grace && this.sees(e, target, range, c.seeThroughWalls);
 
       if (sees) {
         if (c.mode !== "hunt") {
@@ -2541,6 +2579,9 @@ export class World {
         continue;
       }
       for (const hazard of this.entities.filter((e) => e.hazard && e.body)) {
+        // Just respawned: moving hazards (enemies) leave it alone for a moment (it blinks), so one standing on the
+        // spawn point can't kill it again every frame. Spikes and lava (static) still kill: grace isn't a free pass.
+        if (player.grace && hazard.body!.type !== "static") continue;
         if (!this.physics.overlaps(player, hazard)) continue;
         const jumper = player.platformer ?? player.character;
         if (hazard.hazard!.stompable && jumper && isStomp(player, hazard, this.dimensions === 3)) {
@@ -2642,6 +2683,20 @@ export class World {
       p.jumping = false;
     }
     restoreHealth(player);
+    if (this.respawnGrace > 0) {
+      player.grace = this.respawnGrace;
+      if (player.health) player.health.invulnerableLeft = Math.max(player.health.invulnerableLeft, this.respawnGrace);
+    }
+    // Hunters after it give up and go home: the one that caught it must not wait on the spawn point.
+    for (const e of this.entities) {
+      const c = e.chase;
+      if (!c || c.mode === "idle" || c.mode === "home") continue;
+      const target = c.target === "player" ? this.entities.find(isPlayer) : this.get(c.target);
+      if (target !== player) continue;
+      c.mode = c.home ? "home" : "idle";
+      c.repathIn = 0;
+      this.emit({ type: "giveup", entity: e.id, x: e.transform.x, y: e.transform.y });
+    }
   }
 }
 
@@ -2776,3 +2831,14 @@ function isStomp(player: Entity, enemy: Entity, yUp: boolean): boolean {
 
 /** AABB overlap, as the arcade engine computes it. Kept here for code that imported it from the world. */
 export { overlaps } from "./arcade.ts";
+
+/**
+ * A game event as hooks see it: its name (a custom event's own name), when and where, who caused it and
+ * its details in `data` (bump: { other }, command: { ids }, hit: { from, by, amount, health }...).
+ * `copy` gives update hooks their own copy of the details, so changing them changes nothing.
+ */
+export function scriptEvent(event: GameEvent, copy = false): ScriptEvent {
+  const { type: _type, frame: _frame, time, x, y, entity, ...details } = event as GameEvent & { data?: unknown };
+  const data = event.type === "custom" ? event.data : details;
+  return { name: event.type === "custom" ? event.name : event.type, time, x, y, entity, data: copy && data !== undefined ? structuredClone(data) : data };
+}

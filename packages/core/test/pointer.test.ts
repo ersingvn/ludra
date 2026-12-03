@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { InputScript, InputScriptError, inputKey, Recorder, replayScene, simulate, World, withPointer, type EntityDef, type SceneDef, type Take } from "../src/index.ts";
+import { InputScript, InputScriptError, inputKey, Recorder, replayScene, simulate, World, withPointer, type EntityDef, type SceneDef, type Script, type Take } from "../src/index.ts";
 
 const box = (id: string, x: number, y: number, size = 40, extra: Record<string, Record<string, unknown>> = {}): EntityDef => ({
   id,
@@ -182,6 +182,28 @@ describe("clickable, selection and ui", () => {
     const commanded = run("drag:80,80>160,120:0.2s, click:600,300");
     assert.equal(count(commanded, "command"), 1);
     assert.deepEqual(commanded.interaction.selected, ["a", "b"], "a command keeps the selection");
+  });
+
+  it("units see the command in ctx.events (ids and where), and dead units leave the selection", () => {
+    const orders: string[] = [];
+    const unit: Script = {
+      update({ self, events, world }) {
+        if (self.state.kill && world.get("b")) world.destroy("b");
+        for (const e of events) {
+          if (e.name !== "command") continue;
+          const ids = (e.data as { ids: string[] }).ids;
+          if (ids.includes(self.id)) orders.push(`${self.id}>${e.x},${e.y}`);
+          if (self.id === "a") self.state.kill = true;
+        }
+      },
+    };
+    const units = RTS.entities.map((e) => (e.id === "a" || e.id === "b" ? { ...e, components: { ...e.components, script: { src: "unit.ts" } } } : e));
+    const world = new World({ ...RTS, entities: units }, { scripts: { "unit.ts": unit } });
+    const script = InputScript.parse("drag:80,80>160,120:0.2s, click:600,300");
+    simulate(world, script, script.totalFrames + 2);
+    assert.deepEqual(orders, ["a>600,300", "b>600,300"]);
+    assert.deepEqual(world.interaction.selected, ["a"]);
+    assert.deepEqual(world.snapshot().selected, ["a"]);
   });
 
   it("buttons are hit on the screen, fire click and their emit, and fill their text", () => {

@@ -25,6 +25,7 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
               has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
+              grace (read): seconds left of a respawned player's grace (enemies and hits spare it; its sprite blinks)
               card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
               shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
               vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
@@ -62,6 +63,11 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               physics.name     "arcade" or "rapier"
               physics.raw       rapier only: { RAPIER, world, body(e), collider(e), toRapier(p), fromRapier(p) }:
                                 the whole Rapier API (Rapier is y-up: convert points). Not in draw hooks.
+ctx.events    what happened since this entity's last update, oldest first: [{ name, time, x, y, entity, data }]
+              data holds the details: bump { other }, hit { from, by, amount, health }, dead { from, team },
+              command { ids } (x, y: where), select { ids }, click {}, custom events: what emit was given.
+              React in update:  for (const e of ctx.events) if (e.name === "bump" && e.entity === self.id) ...
+              Each event reaches each update once; deterministic, and saved with the world.
 ctx.input     held(action), pressed(action)   actions: left right up down jump action
 ctx.params    the "params" object from the script component
 ctx.dt        seconds per frame (1/60)

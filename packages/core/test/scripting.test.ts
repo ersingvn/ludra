@@ -178,3 +178,59 @@ describe("assertions on scripts", () => {
     assert.match(result.error ?? "", /b\.ts \(update on entity "bad", frame 1\): nope/);
   });
 });
+
+describe("ctx.events", () => {
+  test("an update sees each event once, with its details, and save/restore keeps the place", () => {
+    const seen: string[] = [];
+    const log: Script = {
+      update({ events, world }) {
+        for (const e of events) if (e.name === "bump" || e.name === "ping") seen.push(`${world.frame}:${e.name}:${e.entity}:${JSON.stringify(e.data)}`);
+      },
+    };
+    const pinger: Script = {
+      update({ world }) {
+        if (world.frame === 3) world.emit("ping", { n: 1 });
+      },
+    };
+    const cell = 40;
+    const scene: SceneDef = {
+      world: { width: 400, height: 400, gravity: 0 },
+      grid: { cell },
+      entities: [
+        // The pinger runs after the logger, so its event reaches the logger's next update.
+        { id: "log", components: { transform: { x: 0, y: 0 }, script: { src: "log.ts" } } },
+        { id: "pinger", components: { transform: { x: 0, y: 0 }, script: { src: "ping.ts" } } },
+        { id: "p", components: { transform: { x: 20, y: 20 }, sprite: { width: 30, height: 30 }, gridMove: { player: true } } },
+        { id: "rock", components: { transform: { x: 60, y: 20 }, sprite: { width: 30, height: 30 }, gridMove: {} } },
+      ],
+    };
+    const world = new World(scene, { scripts: { "log.ts": log, "ping.ts": pinger } });
+    const inputs = InputScript.parse("wait:1f, right:1f, wait:10f");
+    for (let f = 0; f < 3; f++) world.step(inputs.at(f));
+    const saved = world.save();
+    for (let f = 3; f < 10; f++) world.step(inputs.at(f));
+    assert.deepEqual(seen, ['2:bump:p:{"other":"rock"}', '4:ping:pinger:{"n":1}'], "the bump the same frame (grid runs before scripts), the ping on the next update");
+    const first = [...seen];
+    seen.length = 0;
+    world.restore(saved);
+    for (let f = 3; f < 10; f++) world.step(inputs.at(f));
+    assert.deepEqual(seen, first.slice(1), "after restore: the same events, none twice");
+  });
+
+  test("changing an event's data changes nothing", () => {
+    const mutate: Script = {
+      update({ events }) {
+        for (const e of events) if (e.name === "ping") (e.data as { n: number }).n = 99;
+      },
+    };
+    const ping: Script = {
+      update({ world }) {
+        if (world.frame === 1) world.emit("ping", { n: 1 });
+      },
+    };
+    const world = run({ entities: [scripted("ping", "ping.ts"), scripted("m", "m.ts")] }, { "ping.ts": ping, "m.ts": mutate }, "", 0.1);
+    const event = world.events.find((e) => e.type === "custom") as { data: { n: number } };
+    assert.equal(event.data.n, 1);
+  });
+});
+
