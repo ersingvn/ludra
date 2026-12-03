@@ -231,6 +231,26 @@ describe("shooters", () => {
     assert.deepEqual(events(turret, "shoot").map((e) => e.frame), [30, 60, 90], "after its delay, twice a second");
   });
 
+  test("aim target leads a moving target (lead auto: anything but a player), so towers hit fast creeps", () => {
+    const dart = { dart: { components: { body: { type: "kinematic", width: 6, height: 6, sensor: true }, projectile: { speed: 300, life: 2 }, damage: { amount: 1 } } } };
+    const runner: Script = { update: ({ self }) => void (self.vx = 160) };
+    const scene = (lead?: string) =>
+      arena(
+        [
+          rock("tower", 320, 60, { team: "player" }, { shooter: { projectile: "dart", rate: 2, aim: "target", ...(lead ? { lead } : {}) } }),
+          rock("creep", 60, 300, { max: 99, team: "enemy", invulnerable: 0 }, { script: { src: "runner.ts" } }),
+        ],
+        { prefabs: dart },
+      );
+    const scripts = new Map<string, Script>([["runner.ts", runner]]);
+    const hits = (w: World) => events(w, "hit").filter((e) => e.entity === "creep").length;
+    const led = run(scene(), "", 2.5, scripts);
+    const straight = run(scene("never"), "", 2.5, scripts);
+    assert.ok(hits(led) >= 4, `leading hits: ${hits(led)} of ${events(led, "shoot").length}`);
+    assert.ok(hits(straight) < hits(led), `straight shots miss more: ${hits(straight)} vs ${hits(led)}`);
+    assert.equal(run(scene(), "", 2.5, scripts).snapshot().entities.creep!.health, led.snapshot().entities.creep!.health, "deterministic");
+  });
+
   test("aim facing follows the keys a player last pressed; stick only while held", () => {
     const facing = run(arena([ship({ shooter: { projectile: "bolt", rate: 1, aim: "facing" } })], prefabs), "up:3f, action:2f", 0.2);
     assert.equal(angleOf(shots(facing)[0]!), -90);
@@ -371,6 +391,15 @@ describe("waves", () => {
     assert.deepEqual(events(w, "waveclear").map((e) => [e.wave, e.last]), [[1, false], [2, true]]);
     assert.equal(w.won, true);
     assert.equal(w.snapshot().wave, 2);
+  });
+
+  test("what waves spawn has names tests can use: wave<n>-<prefab>-<k>, or the group's id", () => {
+    const named = [
+      { spawn: [{ prefab: "grunt", count: 2, every: 0.1, x: 500, y: 400 }, { prefab: "grunt", count: 1, x: 500, y: 300 }, { prefab: "grunt", id: "queen", x: 300, y: 300 }, { prefab: "grunt", id: "guard", count: 2, every: 0, x: 200, y: 300 }] },
+    ];
+    const w = run(arena([], { prefabs: { grunt }, waves: named }), "", 0.5);
+    assert.deepEqual(events(w, "spawn").map((e) => e.entity).sort(), ["guard-1", "guard-2", "queen", "wave1-grunt-1", "wave1-grunt-2", "wave1-grunt-3"]);
+    assert.ok(validateScene({ prefabs: { grunt }, waves: [{ spawn: [{ prefab: "grunt", id: "a b", x: 0, y: 0 }] }], entities: [] }).diagnostics.some((d) => d.path === "waves[0].spawn[0].id"));
   });
 
   test("at starts a wave on the clock, even while the one before is still out", () => {

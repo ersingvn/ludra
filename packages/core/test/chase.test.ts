@@ -110,4 +110,31 @@ describe("chase", () => {
     const threeD = validateScene({ world: { dimensions: 3, physics: "rapier" }, entities: [{ id: "h", components: { transform: { x: 0, y: 0 }, body: { type: "dynamic", width: 1, height: 1 }, chase: {} } }] } as SceneDef);
     assert.ok(!threeD.diagnostics.some((d) => d.path.endsWith("chase")), JSON.stringify(threeD.diagnostics));
   });
+  test("a hunter that catches the player can't camp its spawn: respawn grace and the hunter goes home", () => {
+    // The hero starts at 300 and walks into the hunter's arms; the hunter is a hazard too.
+    const killer: EntityDef = { id: "hunter", components: { transform: { x: 500, y: 270 }, body: { type: "dynamic", width: 20, height: 20 }, chase: { speed: 200, sight: 400 }, hazard: {} } };
+    const w = run([hero(300, 270, 0), killer], "", 4);
+    const deaths = w.deaths;
+    assert.ok(deaths >= 1, "caught once");
+    assert.ok(deaths <= 2, `no death loop at the spawn: ${deaths} deaths in 4 s`);
+    assert.ok(count(w, "giveup") >= 1, "the hunter gave up on its dead target");
+
+    // Without grace the hunter still goes home, but a 0-second grace is allowed.
+    const off = run([hero(300, 270, 0), killer], "", 4, { gravity: 0, respawnGrace: 0 });
+    assert.ok(off.deaths >= 1);
+
+    // Grace is readable while it lasts, and counts down.
+    const g = new World({ world: { gravity: 0, respawnGrace: 2 }, entities: [hero(300, 270, 0), killer] } as SceneDef);
+    let graceAfterDeath = -1;
+    for (let i = 0; i < 240 && graceAfterDeath < 0; i++) {
+      g.step(new Set());
+      if (g.deaths > 0) graceAfterDeath = g.get("hero")!.grace ?? 0;
+    }
+    assert.equal(graceAfterDeath, 120, "2 s of grace in frames");
+  });
+
+  test("respawnGrace is checked", () => {
+    const { diagnostics } = validateScene({ world: { respawnGrace: -1 }, entities: [] });
+    assert.ok(diagnostics.some((d) => d.path === "world.respawnGrace"));
+  });
 });

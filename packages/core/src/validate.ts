@@ -80,6 +80,10 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
       if (raw.world.fallLimit !== undefined && (typeof raw.world.fallLimit !== "number" || !Number.isFinite(raw.world.fallLimit))) {
         error("E_INVALID_WORLD", "world.fallLimit", `world.fallLimit must be a number (a height in metres), got ${describe(raw.world.fallLimit)}.`);
       }
+      const grace = raw.world.respawnGrace;
+      if (grace !== undefined && (typeof grace !== "number" || !Number.isFinite(grace) || grace < 0)) {
+        error("E_INVALID_WORLD", "world.respawnGrace", `world.respawnGrace must be a number of seconds (0 or more), got ${describe(grace)}.`, "Leave it out for 1 second; 0 turns it off.");
+      }
       const lives = raw.world.lives;
       if (lives !== undefined && (typeof lives !== "number" || !Number.isInteger(lives) || lives < 1)) {
         error("E_INVALID_WORLD", "world.lives", `world.lives must be a whole number of at least 1, got ${describe(lives)}.`, "Leave it out for unlimited retries.");
@@ -145,6 +149,11 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
     if (!isObject(components)) {
       error("E_NO_COMPONENTS", `${path}.components`, `Entity ${label} needs a "components" object.`, `Add "components": { "transform": ${REQUIRED_EXAMPLES.transform} }.`);
       return;
+    }
+    // A circle or a sphere is as tall as it is wide: its diameter is its width.
+    const round = components.body;
+    if (isObject(round) && (round.shape === "circle" || round.shape === "sphere") && round.height === undefined && typeof round.width === "number") {
+      components.body = { ...round, height: round.width };
     }
 
     for (const [name, value] of Object.entries(components)) {
@@ -403,6 +412,12 @@ export function validateScene(input: unknown, options: { spawnedPrefabs?: boolea
     // The pointer plays these: clicking, dragging, buttons.
     if ("clickable" in components || "ui" in components) hasPlayer = true;
     if (isObject(components.gridMove) && components.gridMove.player === true) hasPlayer = true;
+    // A rhythm game's beat judges the key presses; a turret or a sword on "action" fires on the player's key.
+    if ("beat" in components) hasPlayer = true;
+    for (const name of ["shooter", "melee"]) {
+      const trigger = isObject(components[name]) ? components[name].trigger : undefined;
+      if (trigger === "action" || trigger === "jump") hasPlayer = true;
+    }
     if (isObject(components.gridMove) && "body" in components) {
       warn("W_GRIDMOVE_BODY", `${path}.components.body`, `Entity ${label} moves on the grid (gridMove) and has a body: physics would move it too.`, "Remove the body and give it a sprite: gridMove does the moving, and its walls are other things' bodies.");
     }
@@ -472,13 +487,15 @@ function validateSpawnedPrefabs(raw: Record<string, unknown>, prefabDefs: Record
   // What spawned things spawn in turn (a boss's bullets, a nest's eggs).
   for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
   for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
+  // The scene's tracks, so a prefab can follow one by name ("follow": { "path": "lane" }).
+  const tracks = Array.isArray(raw.entities) ? raw.entities.filter((e) => isObject(e) && isObject(e.components) && isObject(e.components.track)) : [];
   for (const name of named) {
     const components = (prefabDefs[name] as Record<string, unknown>).components;
     if (!isObject(components)) continue;
     const inner = validateScene({
       ...(is3D ? { world: { dimensions: 3 } } : {}),
       prefabs: prefabDefs,
-      entities: [{ id: name, components: { transform: is3D ? { x: 0, y: 0, z: 0 } : { x: 0, y: 0 }, ...components } }],
+      entities: [{ id: name, components: { transform: is3D ? { x: 0, y: 0, z: 0 } : { x: 0, y: 0 }, ...components } }, ...tracks],
     }, { spawnedPrefabs: false });
     for (const d of inner.diagnostics) {
       if (["W_NO_PLAYER", "W_NOTHING_TO_STAND_ON", "E_GOAL_UNREACHABLE", "W_FOLLOW_NOWHERE"].includes(d.code)) continue;

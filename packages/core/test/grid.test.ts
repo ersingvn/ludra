@@ -154,4 +154,24 @@ describe("grid next (v1.0)", () => {
     const { diagnostics } = validateScene({ grid: { cell: 40, next: 3 }, entities: [] });
     assert.ok(diagnostics.some((d) => d.code === "E_GRID" && d.path === "grid.next"));
   });
+  it("attack: bumping a monster strikes it and passes the turn; a chasing monster with attack strikes back", () => {
+    const hero = (extra: Record<string, unknown> = {}): EntityDef => ({ id: "p", components: { ...mover("p", 0, 0, { player: true, attack: 1 }).components, health: { max: 3, team: "player", invulnerable: 0 }, ...extra } });
+    const rat: EntityDef = { id: "rat", components: { ...mover("rat", 1, 0, { ai: "chase", attack: 1 }).components, health: { max: 2, team: "enemy", invulnerable: 0 } } };
+    const s = scene([hero(), rat], { turns: {} });
+    const one = play(s, "right:1f, wait:5f");
+    assert.deepEqual(cellOf(one, "p"), [0, 0], "a strike isn't a move");
+    assert.equal(one.gridState.moves, 0);
+    assert.equal(one.gridState.turn, 1, "the strike took the turn");
+    assert.equal(one.get("rat")!.health!.current, 1, "the rat was hit");
+    assert.equal(one.get("p")!.health!.current, 2, "and it struck back on its turn");
+    const two = play(s, "right:1f, wait:5f, right:1f, wait:5f");
+    assert.equal(two.get("rat"), undefined, "dead and removed");
+    assert.equal(count(two, "dead"), 1);
+    // Without attack a bump into a monster does nothing and the turn doesn't pass.
+    const plain = scene([mover("p", 0, 0, { player: true }), { ...rat, components: { ...rat.components, gridMove: { ai: "chase" } } }], { turns: {} });
+    const w = play(plain, "right:1f, wait:5f");
+    assert.equal(w.gridState.turn, 0);
+    assert.equal(count(w, "bump"), 1);
+    assert.equal(w.get("rat")!.health!.current, 2);
+  });
 });

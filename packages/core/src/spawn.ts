@@ -48,6 +48,8 @@ export interface WaveSpawn {
   area?: { width?: number; height?: number; depth?: number };
   /** What it spawns walks (it gets a `follow`): a track's id, or points. */
   path?: string | number[][];
+  /** Names what it spawns, for tests: "queen" for one, "queen-1", "queen-2"... for more. Default wave<n>-<prefab>-<k>. */
+  id?: string;
 }
 
 /** A wave in the scene's `waves` list. */
@@ -99,7 +101,7 @@ function gone(host: CombatHost, id: string): boolean {
 }
 
 /** One spawn: at `base`, anywhere in `area` around it, walking `path` if there is one. */
-function spawnOne(host: CombatHost, owner: string, tag: string, prefab: string, base: { x: number; y: number; z: number }, area: WaveSpawn["area"], path: string | number[][] | undefined): Entity {
+function spawnOne(host: CombatHost, owner: string, tag: string, prefab: string, base: { x: number; y: number; z: number }, area: WaveSpawn["area"], path: string | number[][] | undefined, id?: string): Entity {
   const three = host.dimensions === 3;
   const spread = (size: number | undefined) => (size && size > 0 ? (host.random() - 0.5) * size : 0);
   const x = base.x + spread(area?.width);
@@ -108,7 +110,7 @@ function spawnOne(host: CombatHost, owner: string, tag: string, prefab: string, 
   const components: Record<string, Record<string, unknown>> = { transform: { x, y, ...(three ? { z } : {}) } };
   // The one "follow" (track.ts) walks a track's points or its own.
   if (path && path.length > 0) components.follow = { path };
-  const e = host.spawn(prefab, components, tag);
+  const e = host.spawn(prefab, components, tag, id);
   host.emit({ type: "spawn", entity: e.id, spawner: owner, prefab, x, y, ...(three ? { z } : {}) });
   return e;
 }
@@ -157,7 +159,7 @@ export function updateWaves(host: CombatHost, defs: readonly WaveDef[], state: W
         if (g.timer > 0 && --g.timer > 0) break;
         const from = spawn.from !== undefined ? host.entities.find((e) => e.id === spawn.from) : undefined;
         const base = from ? from.transform : { x: spawn.x ?? 0, y: spawn.y ?? 0, z: spawn.z ?? 0 };
-        a.alive.push(spawnOne(host, "waves", `wave${a.wave + 1}-${spawn.prefab}`, spawn.prefab, base, spawn.area, spawn.path).id);
+        a.alive.push(spawnOne(host, "waves", `wave${a.wave + 1}-${spawn.prefab}`, spawn.prefab, base, spawn.area, spawn.path, waveSpawnId(def, a, k)).id);
         g.left--;
         g.timer = frames(spawn.every ?? 0.5);
         if (g.timer > 0) break;
@@ -170,6 +172,18 @@ export function updateWaves(host: CombatHost, defs: readonly WaveDef[], state: W
     host.emit({ type: "waveclear", entity: "waves", wave: a.wave + 1, last: a.wave === defs.length - 1, x: 0, y: 0 });
     if (def.win) host.win("waves");
   }
+}
+
+/**
+ * A name tests can use for the next thing group `k` spawns: its "id" ("queen" for one, "queen-1", "queen-2"...
+ * for more), else wave<n>-<prefab>-<i>, i counting that prefab in this wave from 1 (across its groups).
+ */
+function waveSpawnId(def: WaveDef, a: WavesState["active"][number], k: number): string {
+  const total = (j: number) => Math.max(0, Math.round(def.spawn[j]!.count ?? 1));
+  const spawn = def.spawn[k]!;
+  if (spawn.id !== undefined) return total(k) === 1 ? spawn.id : `${spawn.id}-${total(k) - a.groups[k]!.left + 1}`;
+  const before = a.groups.reduce((sum, g, j) => sum + (def.spawn[j]!.prefab === spawn.prefab && def.spawn[j]!.id === undefined ? total(j) - g.left : 0), 0);
+  return `wave${a.wave + 1}-${spawn.prefab}-${before + 1}`;
 }
 
 /** The wave under way (or last started), from 1; 0 before the first. */
@@ -236,10 +250,11 @@ export function validateWaves(waves: unknown, prefabs: ReadonlySet<string>, pref
       const g = `${at}.spawn[${k}]`;
       if (!isObject(group)) return void error("E_WAVES", g, "Each spawn in a wave must be an object.", example);
       for (const key of Object.keys(group)) {
-        if (!["prefab", "count", "every", "delay", "from", "x", "y", "z", "area", "path"].includes(key)) {
-          warn("W_UNKNOWN_FIELD", `${g}.${key}`, `A wave's spawn has no field "${key}", so it is ignored.`, "Fields: prefab, count, every, delay, from, x, y, z, area, path.");
+        if (!["prefab", "count", "every", "delay", "from", "x", "y", "z", "area", "path", "id"].includes(key)) {
+          warn("W_UNKNOWN_FIELD", `${g}.${key}`, `A wave's spawn has no field "${key}", so it is ignored.`, "Fields: prefab, count, every, delay, from, x, y, z, area, path, id.");
         }
       }
+      if (group.id !== undefined && (typeof group.id !== "string" || !/^[\w-]+$/.test(group.id))) error("E_WAVES", `${g}.id`, `The id of spawn ${k + 1} in wave ${i + 1} must be a name of letters, digits, - and _.`, 'E.g. "id": "queen".');
       if (typeof group.prefab !== "string" || group.prefab === "") error("E_MISSING_FIELD", `${g}.prefab`, `Spawn ${k + 1} of wave ${i + 1} needs a "prefab".`, 'E.g. "prefab": "slime".');
       else if (!prefabs.has(group.prefab)) error("E_UNKNOWN_PREFAB", `${g}.prefab`, `Wave ${i + 1} spawns "${group.prefab}", which isn't a prefab.`, `Create prefabs/${group.prefab}.prefab.json (or the scene's "prefabs").`);
       for (const key of ["count", "every", "delay", "x", "y", "z"] as const) {
@@ -279,7 +294,9 @@ export const WAVES_REFERENCE = `"waves" (scene level) sends enemies in waves: an
 A wave:
   spawn   the groups it sends: [{ prefab, count = 1, every = 0.5 s (0 = all at once), delay = 0 s,
           from (an entity's position) or x, y (3D: z), area { width, height, depth } to scatter in
-          (by the world's seed), path they walk: a track's id or [[x, y], ...] (they get a "follow") }]
+          (by the world's seed), path they walk: a track's id or [[x, y], ...] (they get a "follow"),
+          id: what tests call them ("queen"; "queen-1", "queen-2"... when count > 1) }]
+          Without an id they are wave<n>-<prefab>-<k>: "wave2-wasp-3" is wave 2's third wasp.
   delay   seconds after the wave before it is cleared (default 2; the first wave starts at once)
   at      or: seconds into the scene (overlapping waves are fine)
   win     clearing it wins the level

@@ -67,6 +67,12 @@ export interface WorldSettings {
   dimensions?: 2 | 3;
   /** 3D only: a player falling below this height (metres) dies. Defaults to -50. */
   fallLimit?: number;
+  /**
+   * Seconds after a respawn when enemies (moving hazards, hunters, hits) leave the player alone (it
+   * blinks), so an enemy standing on the spawn point can't kill it again at once. Static hazards
+   * (spikes, lava) still kill. Defaults to 1; 0 turns it off.
+   */
+  respawnGrace?: number;
   /** False: the browser never saves the player's progress here and offers no Continue (an arcade game that always starts fresh). */
   save?: boolean;
 }

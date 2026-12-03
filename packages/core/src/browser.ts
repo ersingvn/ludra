@@ -20,7 +20,7 @@ import { drawGhost, drawGrid, type StudioOverlay } from "./studio-draw.ts";
 import { FIXED_DT } from "./time.ts";
 import type { Body } from "./components.ts";
 import type { Action, PostFxDef, SceneDef } from "./types.ts";
-import { World, type Entity, type GameEvent } from "./world.ts";
+import { scriptEvent, World, type Entity, type GameEvent } from "./world.ts";
 
 export { Recorder };
 export { connectStudio, type GameControl, type StudioLink } from "./studio-link.ts";
@@ -1451,7 +1451,9 @@ class View {
         ctx.save();
         ctx.translate(shift.dx, shift.dy);
       }
-      if (e.sprite && e.sprite.opacity > 0) {
+      // A respawned player blinks while nothing can hurt it.
+      const blink = !!e.grace && Math.floor(e.grace / 4) % 2 === 1;
+      if (e.sprite && e.sprite.opacity > 0 && !blink) {
         ctx.save();
         ctx.globalAlpha *= Math.min(1, e.sprite.opacity);
         if (e.sprite.scale !== 1) {
@@ -1802,12 +1804,7 @@ function recentEvents(world: World, name: string | undefined, seconds: number): 
 }
 
 /** A game event as draw and sound hooks see it. */
-function hookEvent(event: GameEvent): DrawEvent {
-  // Custom events carry what the script passed; built-in ones their own details (item, enemy, checkpoint...).
-  const { type: _type, frame: _frame, time, x, y, entity, ...details } = event as GameEvent & { data?: unknown };
-  const data = event.type === "custom" ? event.data : details;
-  return { name: event.type === "custom" ? event.name : event.type, time, x, y, entity, data };
-}
+const hookEvent = (event: GameEvent): DrawEvent => scriptEvent(event);
 
 /** Frames off the ground before a platformer counts as falling (jumps show at once). */
 const FALL_GRACE = 3;

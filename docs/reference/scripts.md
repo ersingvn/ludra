@@ -8,7 +8,7 @@ A script file default-exports hooks. Only "import type" is allowed: scripts run 
 
   import type { Script } from "@ludra/core";
   export default {
-    start(ctx) {},           // once, on the entity's first frame
+    start(ctx) {},           // once, on the entity's first frame (scene entities: before input on frame 1)
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
     click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)
@@ -25,14 +25,21 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
               has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
+              grace (read): seconds left of a respawned player's grace (enemies and hits spare it; its sprite blinks)
               card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
               shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
               vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
+              team (read): its health's team, for friend or foe (world.all("health").filter(e => e.team !== self.team))
+              gridMove { col, row, player (read); kind, ai, attack, push, pushable, slide, solid, speed, every (write) }
+              melee { phase "ready" | "windup" | "active" | "recovery", timer (read): telegraph the wind-up;
+                      damage, reach, width, height, windup, active, recovery, knockback (write) }
+              flight { now (forward speed, read; a plane never drops below minSpeed); speed, minSpeed, maxSpeed, accel, ... (write) }
+              clickable { enabled, drag, return, snap, select }: writable (enabled = false ignores the pointer)
               track { points, loop, laps, width, ... } (read-only copy)
 ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
               selected, select(entities)   what clickable { select: true } things are selected (click or box)
               deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
-              grid              cell, columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+              grid              cell, x, y (cell 0,0's corner), columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
                                 free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
                                 matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
               undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")
@@ -62,6 +69,11 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               physics.name     "arcade" or "rapier"
               physics.raw       rapier only: { RAPIER, world, body(e), collider(e), toRapier(p), fromRapier(p) }:
                                 the whole Rapier API (Rapier is y-up: convert points). Not in draw hooks.
+ctx.events    what happened since this entity's last update, oldest first: [{ name, time, x, y, entity, data }]
+              data holds the details: bump { other }, hit { from, by, amount, health }, dead { from, team },
+              command { ids } (x, y: where), select { ids }, click {}, custom events: what emit was given.
+              React in update:  for (const e of ctx.events) if (e.name === "bump" && e.entity === self.id) ...
+              Each event reaches each update once; deterministic, and saved with the world.
 ctx.input     held(action), pressed(action)   actions: left right up down jump action
 ctx.params    the "params" object from the script component
 ctx.dt        seconds per frame (1/60)

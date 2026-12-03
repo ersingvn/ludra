@@ -46,6 +46,8 @@ export interface GridMove {
   ai: "none" | "chase" | "flee" | "wander";
   every: number;
   kind: string;
+  /** Damage a bump deals to a solid thing with health on another team (roguelike attacks). 0 = bumps only. */
+  attack: number;
 }
 
 /** A mover as the world keeps it: its cell, and the glide its picture is making toward it. */
@@ -123,6 +125,8 @@ export interface GridHost {
   readonly state: GridState;
   get(id: string): Entity | undefined;
   event(type: "move" | "push" | "bump" | "undo" | "turn", entity: Entity | undefined, extra?: Record<string, unknown>): void;
+  /** A bump that attacks: `amount` damage from `by` to `target`. True when the target is a living foe (struck, even if its invulnerable time spared it). */
+  attack(by: Entity, target: Entity, amount: number): boolean;
   /** The puzzle is solved: `next` is the scene to move on to ("" for none). */
   win(by: Entity | undefined, next: string): void;
   random(): number;
@@ -229,16 +233,24 @@ function slideEnd(board: Board, m: Entity, col: number, row: number, dx: number,
  * Returns false (and changes nothing) when it can't move.
  */
 export function step(host: GridHost, m: Mover, dx: number, dy: number, board = new Board(host)): boolean {
+  return act(host, m, dx, dy, board) === "move";
+}
+
+/** A bump: the event, and a strike when the bumper has `attack`. True when it struck. */
+function bump(host: GridHost, m: Mover, other: Entity): boolean {
+  host.event("bump", m, { other: other.id });
+  return m.gridMove.attack > 0 && host.attack(m, other, m.gridMove.attack);
+}
+
+/** One step, or a strike at what blocks the way (gridMove.attack), or nothing. */
+function act(host: GridHost, m: Mover, dx: number, dy: number, board: Board): "move" | "strike" | "blocked" {
   const g = m.gridMove;
   const col = g.col + dx;
   const row = g.row + dy;
-  if (board.wall(col, row)) return false;
+  if (board.wall(col, row)) return "blocked";
   const other = board.occupant(col, row, m);
   if (other) {
-    if (!g.push || !other.gridMove.pushable || !board.free(col + dx, row + dy, other)) {
-      host.event("bump", m, { other: other.id });
-      return false;
-    }
+    if (!g.push || !other.gridMove.pushable || !board.free(col + dx, row + dy, other)) return bump(host, m, other) ? "strike" : "blocked";
     const o = other.gridMove;
     const end = o.slide ? slideEnd(board, other, col, row, dx, dy) : { col: col + dx, row: row + dy, cells: 1 };
     glideTo(other, host.grid, end.col, end.row, end.cells);
@@ -247,7 +259,7 @@ export function step(host: GridHost, m: Mover, dx: number, dy: number, board = n
   const end = g.slide && !other ? slideEnd(board, m, g.col, g.row, dx, dy) : { col, row, cells: 1 };
   glideTo(m, host.grid, end.col, end.row, end.cells);
   host.event("move", m, { col: end.col, row: end.row });
-  return true;
+  return "move";
 }
 
 /** Remembers every mover's cell before a move, for undo. */
@@ -337,19 +349,25 @@ export function updateGrid(host: GridHost, held: ReadonlySet<Action>, pressed: R
   }
 
   let moved = false;
+  // A bump that attacks (gridMove.attack) takes the player's turn too, but isn't a move (and can't be undone).
+  let struck = false;
   for (const m of movers) {
-    if (!m.gridMove.player) continue;
+    if (!m.gridMove.player || m.removed) continue;
     const d = wanted(m, held, pressed);
     if (d < 0) continue;
     const before = host.state.history.length;
     remember(host);
-    if (step(host, m, DIRECTIONS[d]!.dx, DIRECTIONS[d]!.dy)) {
+    const result = act(host, m, DIRECTIONS[d]!.dx, DIRECTIONS[d]!.dy, new Board(host));
+    if (result === "move") {
       host.state.moves++;
       moved = true;
-    } else host.state.history.length = before;
+    } else {
+      host.state.history.length = before;
+      if (result === "strike") struck = true;
+    }
   }
   const passed = host.turns && host.turns.wait !== "none" && pressed.has(host.turns.wait);
-  if (host.turns && (moved || passed)) {
+  if (host.turns && (moved || struck || passed)) {
     if (passed && !moved) remember(host);
     endTurn(host);
   }
@@ -406,7 +424,7 @@ function think(host: GridHost, m: Mover): void {
   }
   // chase: next to the player it bumps it (an attack, for part A's damage); else one step along the shortest way.
   if (Math.abs(g.col - p.col) + Math.abs(g.row - p.row) === 1) {
-    host.event("bump", m, { other: player.id });
+    bump(host, m, player);
     return;
   }
   const first = firstStep(board, m, g.col, g.row, p.col, p.row, player);

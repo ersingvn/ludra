@@ -258,7 +258,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
   },
   chase: {
     description:
-      'Hunts a target: once it sees it (within "sight" px, with nothing solid in between) it goes after it, around walls in a top-down world (gravity 0) or along the ground in a side view (it stops at ledges). When the target gets away it searches where it last saw it for "memory" seconds, then walks back home. Fires "spot" and "giveup" events, for effects and tests. With a "patrol", it patrols until it spots something. Needs a dynamic or kinematic body. In 3D it walks the ground on x/z around what is in its way and turns to face where it goes; sight, lose and speed are then in metres and m/s (defaults 10 m and 3.5 m/s).',
+      'Hunts a target: once it sees it (within "sight" px, with nothing solid in between) it goes after it, around walls in a top-down world (gravity 0) or along the ground in a side view (it stops at ledges). When the target gets away it searches where it last saw it for "memory" seconds, then walks back home. When its target dies it gives up at once and goes home (and a respawned player has world.respawnGrace seconds, 1 by default, when hunters ignore it and enemies spare it). Fires "spot" and "giveup" events, for effects and tests. With a "patrol", it patrols until it spots something. Needs a dynamic or kinematic body. In 3D it walks the ground on x/z around what is in its way and turns to face where it goes; sight, lose and speed are then in metres and m/s (defaults 10 m and 3.5 m/s).',
     requires: ["transform", "body"],
     fields: {
       target: { type: "string", default: "player", description: 'Who it hunts: "player" (the first platformer, topdown or character) or an entity id.' },
@@ -272,7 +272,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
   },
   hazard: {
     description:
-      "Touching it kills a platformer, which respawns at its start position. Use for spikes, lava and enemies. Its body must be a sensor.",
+      "Touching it kills a platformer, which respawns at its start position. Use for spikes, lava and enemies. Its body must be a sensor. For world.respawnGrace seconds after a respawn (1 by default) moving hazards (enemies) spare the player, which blinks; static ones (spikes, lava) still kill.",
     requires: ["transform", "body"],
     fields: {
       stompable: { type: "boolean", default: false, description: "Landing on it from above destroys it and bounces the player instead." },
@@ -338,6 +338,13 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       aim: { type: "string", default: "facing", description: 'facing, pointer, stick, target, or a number of degrees (see above), e.g. "aim": -90.' },
       trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player, always for anything else.' },
       target: { type: "string", default: "", description: 'aim target and range: an entity id or a team. "" = the nearest thing it can hurt.' },
+      lead: {
+        type: "enum",
+        values: ["auto", "always", "never"],
+        default: "auto",
+        description:
+          'aim "target" with projectiles: shoot where a moving target will be when the shot gets there, from its velocity and the projectile speed. auto = lead anything but a player (towers hit fast creeps; enemies still aim straight at the player, which is fair); always; never.',
+      },
       range: { type: "number", min: 0, default: 0, description: "Only fires when its target is this close (towers, turrets, enemies that wait). 0 = any distance." },
       pattern: { type: "object", default: {}, description: '{ "count": shots per volley, "spread": degrees they fan over (360 = a ring), "spin": degrees per second the pattern turns }. E.g. { "count": 12, "spread": 360, "spin": 40 } spirals.' },
       offset: { type: "number", min: 0, default: 0, description: "How far ahead of its center shots appear. 0 = just outside its body." },
@@ -643,7 +650,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
   // Grid components (v1.0 part B), explained in grid.ts.
   gridMove: {
     description:
-      'Moves one cell at a time on the scene\'s grid ("grid": { "cell": 40 }; 40 px cells from the top-left if the scene has none). It snaps to the cell its transform is in, and its picture glides from cell to cell. player: the arrow keys (stick, touch) move it a cell per press, repeating while held. Walls are static solid bodies (tilemap tiles), and solid gridMove things. push + pushable is sokoban; slide is ice (it keeps going until something stops it). ai moves it on its own: every `every` seconds, or after each player move when the scene has "turns". Events: move, push, bump, undo, turn. Give it a sprite, not a body. world.grid has match and fall helpers for match-3 and falling blocks; `ludra solve` solves push and slide puzzles exactly.',
+      'Moves one cell at a time on the scene\'s grid ("grid": { "cell": 40 }; 40 px cells from the top-left if the scene has none). It snaps to the cell its transform is in, and its picture glides from cell to cell. player: the arrow keys (stick, touch) move it a cell per press, repeating while held. Walls are static solid bodies (tilemap tiles), and solid gridMove things. push + pushable is sokoban; slide is ice (it keeps going until something stops it). ai moves it on its own: every `every` seconds, or after each player move when the scene has "turns". attack makes a bump a strike (roguelikes). Events: move, push, bump (other: what it walked into), undo, turn. Give it a sprite, not a body. world.grid has match and fall helpers for match-3 and falling blocks; `ludra solve` solves push and slide puzzles exactly.',
     requires: ["transform"],
     fields: {
       player: { type: "boolean", default: false, description: "The arrow keys (stick, touch, input scripts) move it." },
@@ -656,6 +663,13 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       ai: { type: "enum", values: ["none", "chase", "flee", "wander"], default: "none", description: 'chase walks the shortest way to the player and "bump"s it when next to it; flee steps away; wander steps anywhere free (seeded).' },
       every: { type: "number", min: 0.02, default: 0.5, description: "ai without turns: seconds between steps." },
       kind: { type: "string", default: "", description: 'What it is for matching and falling ("red", "gem-3"): world.grid.matches() groups the same kind; world.grid.fall() drops things with a kind.' },
+      attack: {
+        type: "number",
+        min: 0,
+        default: 0,
+        description:
+          'Roguelike melee: bumping a solid thing that has "health" on another team strikes it for this much damage (a "hit", "dead" at 0). A strike by the player ends its turn (scene "turns") without counting as a move; an ai "chase" mover strikes the player when next to it. 0 = a bump does nothing but fire "bump" (a script can see it in ctx.events).',
+      },
     },
   },
   gridTarget: {
@@ -673,7 +687,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       return: { type: "boolean", default: false, description: "Dropped where nothing takes it (no pile or slot), it goes back to where the drag began." },
       snap: { type: "number", min: 0, default: 0, description: "Dropped, it lands on the nearest multiple of this many px (a board's cell). 0 = where it was let go." },
       select: { type: "boolean", default: false, description: "A click or a selection box selects it (strategy games): world.selected." },
-      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts can't change it yet; remove and spawn instead." },
+      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts change it: self.clickable.enabled = false." },
     },
   },
   ui: {
