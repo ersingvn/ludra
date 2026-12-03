@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { findPlayer, fuzz, gridPuzzle, InputScript, isSoundPreset, measureWindows, physicsEngineName, runTest, solveGridPuzzle, unkillableTeams, World, type SceneDef, type Script, type TestCase, type TestResult, type WorldOptions } from "@ludra/core";
-import { colorsOfProject, hasLeftPalette, missingFromDirection, offPalette, readDirection } from "../direction.ts";
+import { colorsOfProject, hasLeftPalette, missingFromDirection, offPalette, readDirection, templateDirection } from "../direction.ts";
+import { listTemplates } from "./new.ts";
 import { paint } from "../format.ts";
 import { collectFeedback } from "./feedback.ts";
 import { describeMark } from "./replay.ts";
@@ -54,6 +55,8 @@ interface SceneInfo {
   results: TestResult[];
   /** The test case behind each result. */
   cases: TestCase[];
+  /** Listed in ludra.json's "testScenes": only tests play it, so it isn't reviewed as a level. */
+  testOnly: boolean;
 }
 
 export async function review(dir: string, options: { json?: boolean; strict?: boolean; fast?: boolean }): Promise<number> {
@@ -71,7 +74,7 @@ export async function review(dir: string, options: { json?: boolean; strict?: bo
       add("issue", "proof", "R_CHECK_FAILS", label, `The scene has ${errors} error(s), so it can't be reviewed.`, "Run `ludra check` and fix them first.");
       continue;
     }
-    scenes.push({ label, game, results: [], cases: [] });
+    scenes.push({ label, game, results: [], cases: [], testOnly: project.config.testScenes.includes(label) });
   }
 
   const tests = readTests(project);
@@ -91,15 +94,24 @@ export async function review(dir: string, options: { json?: boolean; strict?: bo
     add("issue", "proof", "R_FAILING_TESTS", "tests/", `${failing.length} test(s) fail: ${list(failing)}.`, "Run `ludra test` and fix the game (not the test) until they pass.");
   }
 
-  for (const scene of scenes) {
-    reviewScene(project, scene, tests.cases.length > 0, add);
+  for (const name of project.config.testScenes) {
+    if (!scenes.some((s) => s.label === name) && !listScenes(project).includes(name)) {
+      add("issue", "proof", "R_UNKNOWN_TEST_SCENE", "ludra.json", `"testScenes" lists ${name}, which isn't a scene of this game.`, `Scenes: ${list(listScenes(project))}. Paths are relative to the folder with ludra.json.`);
+    }
+  }
+  // Levels: every scene but the ones only tests play.
+  const levels = scenes.filter((s) => !s.testOnly);
+  // A button shared by several scenes (an inventory bar) is seen once a test clicks it in any of them.
+  const clickedAnywhere = new Set(scenes.flatMap((s) => s.results.flatMap((r) => r.clicked ?? [])));
+  for (const scene of levels) {
+    reviewScene(project, scene, tests.cases.length > 0, add, clickedAnywhere);
     reviewFairness(scene, add, !options.fast);
     reviewMotion(scene.label, scene.game.scene, scene.game.scripts, scene.results, tests.cases.length > 0, add);
   }
-  if (!options.fast) await reviewReadability(project, scenes, add);
+  if (!options.fast) await reviewReadability(project, levels, add);
   reviewDirection(project, add);
   reviewPlayers(project, add);
-  await reviewShipping(project, scenes.map((s) => ({ label: s.label, scene: s.game.scene, scripts: s.game.scripts, cases: s.cases })), add);
+  await reviewShipping(project, levels.map((s) => ({ label: s.label, scene: s.game.scene, scripts: s.game.scripts, cases: s.cases })), add);
 
   // Identity.
   const folder = basename(project.dir);
@@ -143,7 +155,7 @@ function reviewPlayers(project: Project, add: Add): void {
   }
 }
 
-function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: (level: Level, area: Area, code: string, where: string, message: string, fix: string) => void): void {
+function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: (level: Level, area: Area, code: string, where: string, message: string, fix: string) => void, clickedAnywhere: ReadonlySet<string>): void {
   const { label, game, results } = info;
   const { scene, scripts } = game;
   const sources = scriptSources(project, scene);
@@ -151,10 +163,18 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
   const uses = (hook: keyof Script) => scene.entities.some((e) => e.components.script && hooksOf(String(e.components.script.src)).includes(hook));
 
   // ---------------------------------------------------------------- proof
-  const canWin = scene.entities.some((e) => e.components.goal) || [...sources.values()].some((code) => /\bwin\(\s*\)/.test(code));
+  const code = [...sources.values()];
+  const canWin = scene.entities.some((e) => e.components.goal) || code.some((c) => /\bwin\(\s*\)/.test(c));
+  // A room you only pass through is done when a test leaves it (world.goto) the right way.
+  const canLeave = code.some((c) => /\bgoto\(/.test(c));
+  // "Without dying" only means something where the player can die.
+  const deadly = canDie(scene, code);
   const proves = (r: TestResult, ...needed: RegExp[]) => r.pass && needed.every((re) => r.results.some((a) => re.test(a.source.replace(/\s+/g, " "))));
-  if (canWin && hasTests && !results.some((r) => proves(r, /^won == true\b/, /^deaths == 0\b/))) {
-    add("issue", "proof", "R_NO_WIN_PROOF", label, "No passing test proves this scene can be won without dying.", 'Add a test with a full route and "won == true", "deaths == 0". For long routes, write a small autopilot (see the skill).');
+  const unharmed = deadly ? [/^deaths == 0\b/] : [];
+  const proven = results.some((r) => proves(r, /^won == true\b/, ...unharmed) || (canLeave && r.events.includes("goto") && proves(r, ...unharmed)));
+  if (canWin && hasTests && !proven) {
+    const what = canLeave ? "won (or, for a room you pass through, left)" : "won";
+    add("issue", "proof", "R_NO_WIN_PROOF", label, `No passing test proves this scene can be ${what}${deadly ? " without dying" : ""}.`, `Add a test with a full route and "won == true"${deadly ? ', "deaths == 0"' : ""}${canLeave ? " (or one that walks out through world.goto)" : ""}. For long routes, write a small autopilot (see the skill).`);
   }
 
   // A mechanic is tested when an assertion names one of its entities or the events it emits.
@@ -191,7 +211,7 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
 
   // A button no test presses: nobody has seen what it does.
   const clicked = new Set(results.flatMap((r) => r.clicked ?? []));
-  const unpressed = scene.entities.filter((e) => e.components.ui?.type === "button" && e.components.ui.visible !== false && !clicked.has(e.id)).map((e) => e.id);
+  const unpressed = scene.entities.filter((e) => e.components.ui?.type === "button" && e.components.ui.visible !== false && !clicked.has(e.id) && !clickedAnywhere.has(e.id)).map((e) => e.id);
   if (hasTests && unpressed.length > 0) {
     add("issue", "proof", "R_UNCLICKED_BUTTON", label, `No test clicks ${list(unpressed)}, so nobody has seen what ${unpressed.length === 1 ? "it does" : "they do"}.`, `Add a test that clicks it on the screen ("inputs": "click:screen:<x>,<y>", the middle of the button) and asserts its effect ("events.click >= 1" and what it changes).`);
   }
@@ -203,7 +223,9 @@ function reviewScene(project: Project, info: SceneInfo, hasTests: boolean, add: 
   // ---------------------------------------------------------------- feel
   const fired = new Set(results.flatMap((r) => r.events));
   const drawn = [...sources.values()].flatMap((code) => [...code.matchAll(/\brecent\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!));
-  const silent = [...fired].filter((name) => name !== "goto" && !scene.effects?.[name] && !drawn.includes(name));
+  // Nothing lands where nothing falls: a top-down world bumping into things isn't a landing.
+  const falls = scene.world?.gravity !== 0;
+  const silent = [...fired].filter((name) => name !== "goto" && !(name === "land" && !falls) && !scene.effects?.[name] && !drawn.includes(name));
   const important = silent.filter((name) => IMPORTANT_EVENTS.has(name));
   if (important.length > 0) {
     add("issue", "feel", "R_SILENT_EVENT", label, `These events happen in play but nothing answers them: ${list(important)}.`, 'Give each an "effects" entry (particles in the source\'s color, a sound, shake for big moments) or react to it in a draw hook with ctx.recent("<name>").');
@@ -274,7 +296,7 @@ function reviewFairness(info: SceneInfo, add: Add, play: boolean): void {
     const at = (frame: number) => `${(frame / 60).toFixed(2)}s`;
     const exact = windows.filter((w) => w.width <= 2);
     if (exact.length > 0) {
-      add("issue", "fair", "R_FRAME_PERFECT", label, `In "${results[route]!.name}", ${list(exact.map((w) => `the ${w.action} at ${at(w.frame)} (${w.width} frame${w.width === 1 ? "" : "s"})`))} must be pressed on the exact frame: no person can.`, "Give the move room: a shorter gap, a wider ledge, coyote time, a slower hazard. Run `ludra solve` to see whether another route is easier.");
+      add("issue", "fair", "R_FRAME_PERFECT", label, `In "${results[route]!.name}", ${list(exact.map((w) => `the ${w.action} at ${at(w.frame)} (${w.width} frame${w.width === 1 ? "" : "s"}${w.why ? `: ${w.why}` : ""})`))} must be pressed on the exact frame: no person can.`, "Give the move room: a shorter gap, a wider ledge, coyote time, a slower hazard. Run `ludra solve` to see whether another route is easier.");
     }
     const tight = windows.filter((w) => w.width > 2 && w.width <= 6);
     if (tight.length > 0) {
@@ -325,7 +347,9 @@ interface Subject {
 /** What a player has to pick out of a frame, and how much it matters when they can't. */
 function subjectsOf({ game }: SceneInfo): Subject[] {
   const withComponent = (name: "hazard" | "goal" | "collectible") => game.scene.entities.filter((e) => e.components[name]).map((e) => e.id);
-  const player = findPlayer(new World(game.scene, { scripts: game.scripts }))?.id;
+  // In first person the player is the camera: there is no one on screen to pick out.
+  const firstPerson = game.scene.entities.some((e) => e.components.camera3d?.mode === "firstPerson");
+  const player = firstPerson ? undefined : findPlayer(new World(game.scene, { scripts: game.scripts }))?.id;
   const subjects: Subject[] = [
     { name: "The player", ids: player ? [player] : [], level: "issue", fix: "Give the player a color or outline that stands out from every background it crosses, or a light of its own." },
     { name: "The hazards", ids: withComponent("hazard"), level: "issue", fix: "What hurts must be seen in time: a warning color no safe thing uses, a glow, a dark outline." },
@@ -406,6 +430,13 @@ function reviewDirection(project: Project, add: Add): void {
     add("issue", "looks", "R_NO_DIRECTION", "game.md", "Nothing says what this game means to look like, so its look is whatever came easiest.", 'Write game.md before more art: "## Promise" (what a player remembers), then "## Look" with "- style:", "- type:" and "- palette:". Choose them for this game: a low window with "pixelated" gives a tighter look than smooth SVG at full size.');
     return;
   }
+  // A game just made from a template still has its folder's name (an idea of its own): it is the
+  // template's in every way, game.md included. Once it is named, game.md should be its own too.
+  const named = project.config.name !== "{{name}}" && project.config.name !== basename(project.dir);
+  const template = named ? templateDirection(project.dir, listTemplates()) : undefined;
+  if (template) {
+    add("issue", "identity", "R_TEMPLATE_DIRECTION", "game.md", `game.md is still the ${template} template's: its promise and look describe that game, not this one.`, 'Rewrite game.md for this game: "## Promise" (what a player remembers) and "## Look" (style, type, palette), then hold the art to it.');
+  }
   const missing = missingFromDirection(direction);
   if (missing.length > 0) {
     add("issue", "looks", "R_THIN_DIRECTION", "game.md", `game.md hasn't decided: ${list(missing)}.`, "Decide them for this game, then make the art agree.");
@@ -429,7 +460,8 @@ function review2DLooks(scene: SceneDef, hooksOf: (src: string) => (keyof Script)
     add("issue", "looks", "R_FLAT_BACKDROP", label, "Behind the game there is only a flat background color.", "Paint a backdrop: a sprite on layer -1 (sky, hills, floor tiles) or an entity with only a draw hook (gradients, a sun, stars, parallax).");
   }
   const plain = scene.entities
-    .filter((e) => e.components.sprite && !e.components.sprite.image && !(e.components.script && hooksOf(String(e.components.script.src)).includes("draw")))
+    // An invisible sprite (opacity 0: a hotspot's size) isn't seen as a shape at all.
+    .filter((e) => e.components.sprite && !e.components.sprite.image && e.components.sprite.opacity !== 0 && !(e.components.script && hooksOf(String(e.components.script.src)).includes("draw")))
     .map((e) => e.id);
   if (plain.length > 0) {
     add("issue", "looks", "R_PLAIN_SHAPES", label, `${plain.length} entit${plain.length === 1 ? "y is" : "ies are"} drawn as flat colored shapes: ${list(plain)}.`, "Give them SVG art (sprite.image) or a draw hook.");
@@ -455,6 +487,20 @@ function review3DLooks(scene: SceneDef, rendersItself: boolean, hooksOf: (src: s
   if (plain.length > 0) {
     add("issue", "looks", "R_DEFAULT_MATERIALS", label, `${plain.length} mesh${plain.length === 1 ? " uses" : "es use"} the default grey material: ${list(plain)}.`, "Choose a material for each: color, roughness and metalness (stone, grass, metal, crystal), emissive for what glows, or a texture.");
   }
+}
+
+/**
+ * Whether the player can die here at all: something hurts (a hazard, damage that reaches the
+ * player), it can fall out of the world, or a script kills or damages. Where nothing can, a win
+ * "without dying" is just a win.
+ */
+function canDie(scene: SceneDef, code: readonly string[]): boolean {
+  const all = [...scene.entities.map((e) => e.components), ...Object.values(scene.prefabs ?? {}).map((p) => (p as { components?: Record<string, any> }).components ?? {})] as Record<string, any>[];
+  const hurtsPlayer = (damage: { to?: unknown } | undefined) => !!damage && (!Array.isArray(damage.to) || damage.to.length === 0 || damage.to.includes("player"));
+  if (all.some((c) => c.hazard || hurtsPlayer(c.damage))) return true;
+  if (code.some((c) => /\b(kill|damage|killPlayer)\(/.test(c))) return true;
+  // Falling: any world with gravity (2D falls off the bottom; 3D below world.fallLimit).
+  return scene.world?.gravity !== 0;
 }
 
 /** Source code of the scripts a scene uses, by path. */
