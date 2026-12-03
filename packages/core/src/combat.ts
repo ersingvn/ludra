@@ -1,5 +1,6 @@
 import { resolveComponent } from "./components.ts";
 import { atan2, cos, sin } from "./dmath.ts";
+import { viewOf } from "./motion3d.ts";
 import { FPS } from "./time.ts";
 import type { Action } from "./types.ts";
 import type { Entity } from "./world.ts";
@@ -395,7 +396,8 @@ function updateShooter(host: CombatHost, e: Entity, s: ShooterState): void {
 
 /** Where a shooter aims this frame. */
 function aimOf(host: CombatHost, e: Entity, s: ShooterState, target: Entity | undefined): Facing | undefined {
-  const facing = e.facing ?? { x: 1, y: 0, z: 0 };
+  // A looking character (or a plane) in 3D aims where it looks, up and down too.
+  const facing = (is3D(host) ? viewOf(e)?.dir : undefined) ?? e.facing ?? { x: 1, y: 0, z: 0 };
   if (typeof s.aim === "number") return direction(s.aim, host.dimensions);
   switch (s.aim) {
     case "pointer": {
@@ -472,7 +474,7 @@ function fire(host: CombatHost, e: Entity, s: ShooterState, aim: Facing): void {
 function start(host: CombatHost, e: Entity, d: Facing, offset: number): { x: number; y: number; z?: number } {
   const b = e.body;
   const reach = offset > 0 ? offset : b ? (Math.abs(d.x) * b.width + Math.abs(d.y) * b.height + Math.abs(d.z) * (b.depth || b.width)) / 2 + (is3D(host) ? 0.05 : 2) : 0;
-  const t = e.transform;
+  const t = origin(host, e);
   return { x: t.x + d.x * reach, y: t.y + d.y * reach, ...(is3D(host) ? { z: t.z + d.z * reach } : {}) };
 }
 
@@ -492,10 +494,15 @@ function shot(host: CombatHost, e: Entity, s: ShooterState, d: Facing): void {
   }
 }
 
+/** Where shots come from: a looking character's eyes in 3D (where its camera is), else its centre. */
+function origin(host: CombatHost, e: Entity): { x: number; y: number; z: number } {
+  return (is3D(host) ? viewOf(e)?.eye : undefined) ?? e.transform;
+}
+
 /** An instant ray: the first thing with health it can hurt takes the damage; a wall stops it. */
 function hitscan(host: CombatHost, e: Entity, s: ShooterState, d: Facing): { id: string; at: { x: number; y: number; z: number } } {
   const reach = s.distance > 0 ? s.distance : is3D(host) ? 100 : 1000;
-  const t = e.transform;
+  const t = origin(host, e);
   const from = { x: t.x, y: t.y, z: t.z };
   const to = { x: t.x + d.x * reach, y: t.y + d.y * reach, z: t.z + d.z * reach };
   const ignore: Entity[] = [e];

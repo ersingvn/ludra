@@ -53,6 +53,31 @@ describe("combat in 3D", () => {
     assert.deepEqual(hits(w).map((h) => h.entity), ["east"]);
   });
 
+  test("first person: hitscan fires from the eyes along the view, pitch included; scripts read it as self.look", () => {
+    const looker = (shooter: Record<string, unknown>): EntityDef => ({
+      id: "gunner",
+      components: { transform: { x: 0, y: 0.9, z: 0 }, body: { type: "dynamic", width: 0.6, height: 1.8, shape: "capsule" }, character: { look: "pointer" }, health: { max: 3 }, shooter },
+    });
+    // A small target hovering at eye height (0.9 + 0.72 above the ground), and one up in the air.
+    const orb = (id: string, y: number, z: number): EntityDef => ({ id, components: { transform: { x: 0, y, z }, body: { type: "static", width: 0.4, height: 0.4, depth: 0.4, sensor: true }, health: { max: 3 } } });
+    const level = make3D([looker({ hitscan: true, rate: 2 }), orb("eye-level", 1.65, -8)])();
+    simulate(level, InputScript.parse("wait:3f, action:2f"), 10);
+    assert.deepEqual(hits(level).map((h) => h.entity), ["eye-level"], "a level shot leaves from the eyes, not the body's centre");
+    // 6 m up, 8 m ahead: atan(4.4 / 8) ≈ 28.8° above the eyes.
+    const up = make3D([looker({ hitscan: true, rate: 2 }), orb("high", 6, -8)])();
+    simulate(up, InputScript.parse("look:0,-28.8, wait:3f, action:2f"), 12);
+    assert.deepEqual(hits(up).map((h) => h.entity), ["high"], "looking up aims up");
+    const view = up.get("gunner")!;
+    assert.ok(Math.abs(view.character!.pitch - 28.8) < 1e-9);
+    // Scripts see the same view.
+    let seen: { pitch: number; eye: { y: number }; dir: { y: number } } | undefined;
+    const scripts = new Map([["eyes.ts", { update: ({ self }: { self: { look?: typeof seen } }) => void (seen = self.look) }]]);
+    const { scene } = validateScene({ world: { dimensions: 3 }, entities: [floor, { ...looker({ hitscan: true }), components: { ...looker({ hitscan: true }).components, script: { src: "eyes.ts" } } }] });
+    const w = new World(scene!, { scripts: scripts as never });
+    simulate(w, InputScript.parse("look:0,-30"), 2);
+    assert.ok(seen && Math.abs(seen.pitch - 30) < 1e-9 && Math.abs(seen.eye.y - (0.9 + 0.72)) < 0.05 && Math.abs(seen.dir.y - 0.5) < 1e-6, JSON.stringify(seen));
+  });
+
   test("a projectile flies at 20 m/s by default and lands", () => {
     const w = make3D([gunner({ projectile: "dart", rate: 1 }), target("near", -8)])();
     simulate(w, InputScript.parse("wait:3f, action:2f"), 40);

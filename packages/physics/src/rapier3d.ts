@@ -510,6 +510,12 @@ export class Rapier3DPhysics implements PhysicsEngine {
       b.standingOn = ground ?? b.standingOn ?? previous;
       // Keep the controller's gap above the ground. Landing can sink a hair into it, and from there
       // every step on a kinematic platform counts as blocked.
+      // Its weight on a dynamic body under it, at its feet: seesaws tip.
+      const under = b.standingOn ? this.links.get(b.standingOn) : undefined;
+      const weight = e.character?.weight ?? 1;
+      if (under && weight > 0 && under.entity.body!.type === "dynamic" && !under.controller) {
+        under.body.applyImpulseAtPoint({ x: 0, y: -collider.mass() * host.gravity * b.gravityScale * weight * FIXED_DT, z: 0 }, { x: t.x, y: feetY, z: t.z }, true);
+      }
       const gap = below ? below.timeOfImpact - FEET_PROBE : Infinity;
       if (gap < GROUND_GAP) {
         t.y += GROUND_GAP - gap;

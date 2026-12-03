@@ -194,7 +194,8 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       variableJump: { type: "boolean", default: true, description: "Releasing jump early cuts the jump short." },
       maxSlope: { type: "number", min: 0, default: 50, description: "Rapier only. Steepest slope in degrees the player can walk up; steeper ones slide it back down." },
       stepHeight: { type: "number", min: 0, default: 10, description: "Rapier only. Ledges up to this many px are stepped onto without jumping (stairs, bumps). 0 turns it off." },
-      push: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
+      push: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass (scripts read it as self.mass; it is density × width × height). A body much heavier than push × its mass barely moves: make crates the player should shove lighter than that. 0 = can't push." },
+      weight: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless." },
     },
   },
   topdown: {
@@ -224,7 +225,8 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       variableJump: { type: "boolean", default: true, description: "Releasing jump early cuts the jump short." },
       maxSlope: { type: "number", min: 0, default: 50, description: "Steepest slope in degrees it can walk up." },
       stepHeight: { type: "number", min: 0, default: 0.3, description: "Ledges up to this many metres are stepped onto without jumping (stairs). 0 turns it off." },
-      push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
+      push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass (self.mass: density × its volume). A body much heavier than push × its mass barely moves. 0 = can't push." },
+      weight: { type: "number", min: 0, default: 1, description: "How hard it presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless." },
       faceMovement: { type: "boolean", default: true, description: "Turns to face the way it walks (rotation y), so its mesh looks where it goes." },
       look: {
         type: "enum",
@@ -834,6 +836,7 @@ export interface Platformer {
   maxSlope: number;
   stepHeight: number;
   push: number;
+  weight: number;
 }
 
 export interface Topdown {
@@ -925,6 +928,7 @@ export interface Character {
   maxSlope: number;
   stepHeight: number;
   push: number;
+  weight: number;
   faceMovement: boolean;
   look: "none" | "pointer" | "stick";
   turnSpeed: number;

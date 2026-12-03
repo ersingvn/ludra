@@ -588,7 +588,7 @@ function validateDimensions(components: Record<string, unknown>, path: string, l
     error("E_SHAPE_POINTS", `${path}.components.body.points`, `2D points on entity ${label} are [x, y] in px.`, 'Use e.g. [[-40, 20], [40, 20], [0, -20]].');
   }
 }
-const RAPIER_PLATFORMER_FIELDS = ["maxSlope", "stepHeight", "push"] as const;
+const RAPIER_PLATFORMER_FIELDS = ["maxSlope", "stepHeight", "push", "weight"] as const;
 
 /** Components that only work on sensor bodies, and what goes wrong otherwise. */
 const SENSOR_COMPONENTS: [ComponentName, string][] = [
