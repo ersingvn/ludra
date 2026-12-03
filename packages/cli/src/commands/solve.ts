@@ -69,6 +69,7 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
       lines.push(`  laps ${r.laps.map((t) => `${fixed(t, 2)}s`).join(", ")}  best ${r.best === undefined ? "-" : `${fixed(r.best, 2)}s`}${r.place ? `  place ${r.place}` : ""}`);
       lines.push(paint("dim", "  The best lap a good player can drive: opponents slower than this make an easy race, faster an unwinnable one."));
     } else if (result.method === "grid") lines.push("", paint("bold", "Grid puzzle"), ...gridLines(result));
+    else if (result.method === "chart") lines.push("", paint("bold", "Chart"), `  all ${result.chart?.notes ?? 0} notes pressed on their beat, each for one frame: the perfect run.`);
     else {
       lines.push("", paint("bold", "Timing"));
       lines.push(...formatWindows(result.windows ?? []));
@@ -80,7 +81,9 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
   } else {
     lines.push(`${paint("red", "✗ UNSOLVED")}: no way to reach ${target} found.`);
     if (result.race?.finished) lines.push(`  The player finished the race (${result.race.place ? `place ${result.race.place}, ` : ""}laps ${result.race.laps.map((t) => fixed(t, 2)).join(", ")}) but didn't win: the opponents are faster than the best line the search found.`);
-    if (result.method === "grid" && result.exhausted) {
+    if (result.limits) {
+      lines.push(`  ${paint("yellow", "Can't:")} ${result.limits}.`);
+    } else if (result.method === "grid" && result.exhausted) {
       lines.push(`  Every reachable arrangement (${result.grid?.states ?? 0}) was tried: it can't be done.`);
     } else if (result.exhausted) {
       lines.push(`  Every reachable place was tried${options["allow-deaths"] ? "" : " without dying"}: as far as the search can tell, it can't be done.`);
@@ -98,6 +101,7 @@ export async function solve(dir: string, options: SolveCommandOptions): Promise<
   }
   if (result.grid?.why) lines.push("", paint("dim", `Not searched as a grid puzzle: ${result.grid.why}.`));
   if (result.method === "grid") lines.push("", paint("dim", `explored ${result.explored.toLocaleString("en-US")} arrangements, method grid, ${fixed(elapsed)}s`));
+  else if (result.method === "chart") lines.push("", paint("dim", `played ${result.explored.toLocaleString("en-US")} frames, method chart, ${fixed(elapsed)}s`));
   else lines.push("", paint("dim", `explored ${result.explored.toLocaleString("en-US")} frames, ${result.cells.toLocaleString("en-US")} cells, method ${result.method}${result.strategy === "beam" ? ", found by the beam" : ""}, ${fixed(elapsed)}s`));
   console.log(lines.join("\n"));
   return result.solved ? 0 : 1;
