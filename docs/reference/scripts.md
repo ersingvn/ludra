@@ -8,7 +8,7 @@ A script file default-exports hooks. Only "import type" is allowed: scripts run 
 
   import type { Script } from "@ludra/core";
   export default {
-    start(ctx) {},           // once, on the entity's first frame
+    start(ctx) {},           // once, on the entity's first frame (scene entities: before input on frame 1)
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
     click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)

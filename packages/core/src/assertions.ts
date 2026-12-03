@@ -35,7 +35,8 @@ type Subject =
 const RACE_FIELDS = ["lap", "place", "best", "finished"] as const;
 const NOTES_FIELDS = ["perfect", "good", "miss", "combo", "maxCombo", "hit", "total"] as const;
 
-type Value = number | boolean | string;
+/** null: "not set" (flags and script state only). */
+type Value = number | boolean | string | null;
 
 export interface Assertion {
   source: string;
@@ -49,7 +50,7 @@ export interface Assertion {
 export class AssertionSyntaxError extends Error {}
 
 const EXAMPLES =
-  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true", "health.player >= 2", "alive.enemy == 0", "wave == 3", "race.player.place == 1", "notes.miss == 0".';
+  'Examples: "player.x > 400", "player.grounded == true at 1s", "score >= 3", "won == true", "deaths == 0", "events.jump == 1 at end", "coin1.exists == false", "door.state.open == true", "boss.state.phase == \\"angry\\"", "events.shoot >= 3", "items.key >= 1", "flags.helped == true", "flags.quest == null" (not set), "health.player >= 2", "alive.enemy == 0", "wave == 3", "race.player.place == 1", "notes.miss == 0".';
 
 /** Parses `<subject> <op> <value> [at <time|end>]`. */
 export function parseAssertion(source: string): Assertion {
@@ -97,11 +98,15 @@ export function parseAssertion(source: string): Assertion {
   }
 
   let expected: Value;
-  if (rhs === "true" || rhs === "false") expected = rhs === "true";
+  if (rhs === "null") {
+    if (subject.kind !== "flags" && subject.kind !== "state") throw new AssertionSyntaxError(`"${lhs} ${operator} null": only flags.<name> and <id>.state.<key> can be unset, e.g. "flags.lampOil == null".`);
+    if (operator !== "==" && operator !== "!=") throw new AssertionSyntaxError(`"${source}": null (not set) can only be compared with == or !=.`);
+    expected = null;
+  } else if (rhs === "true" || rhs === "false") expected = rhs === "true";
   else if (/^".*"$/.test(rhs)) expected = rhs.slice(1, -1);
   else if (Number.isFinite(Number(rhs))) expected = Number(rhs);
   else {
-    throw new AssertionSyntaxError(`Expected a number, true/false or a "quoted string" after "${operator}" in "${source}", got ${rhs}.`);
+    throw new AssertionSyntaxError(`Expected a number, true/false, a "quoted string" or null (not set) after "${operator}" in "${source}", got ${rhs}.`);
   }
 
   let frame: number | "end" = "end";
@@ -129,6 +134,16 @@ export function evaluateAssertion(assertion: Assertion, snapshot: WorldSnapshot,
   const time = snapshot.time;
   let actual: unknown;
   let label: string;
+
+  // "flags.x == null", "door.state.open != null": whether it is set at all.
+  if (expected === null && (subject.kind === "flags" || subject.kind === "state")) {
+    label = subject.kind === "flags" ? `flags.${subject.name}` : `${subject.id}.state.${subject.key}`;
+    if (subject.kind === "state" && !snapshot.entities[subject.id]) return { source, pass: false, actual: undefined, time, message: `entity "${subject.id}" does not exist at ${time.toFixed(2)}s.` };
+    actual = subject.kind === "flags" ? snapshot.flags?.[subject.name] : snapshot.entities[subject.id]!.state?.[subject.key];
+    const set = actual !== undefined && actual !== null;
+    const pass = operator === "==" ? !set : set;
+    return { source, pass, actual, time, message: `${label} is ${set ? `set (${JSON.stringify(actual)})` : "not set"} at ${time.toFixed(2)}s` };
+  }
 
   switch (subject.kind) {
     case "world":

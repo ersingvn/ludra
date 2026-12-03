@@ -702,6 +702,9 @@ export class World {
     this.previousInput = new Set(input);
     this.frame++;
     for (const e of this.entities) if (e.grace) e.grace--;
+    // The scene's own start hooks run before anything else on the first frame: a click on frame 0 lands on
+    // the cards they deal and the buttons they place.
+    if (this.frame === 1) this.startScripts(input, pressed);
     this.updatePointer(input);
     if (this.over) {
       // Won or lost, buttons still answer: "Play again", "Next level", "Menu".
@@ -1152,6 +1155,15 @@ export class World {
     }
     this.physics.add(entity, this.physicsHost);
     return entity;
+  }
+
+  private startScripts(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
+    this.scriptInput = { held: (action) => held.has(action), pressed: (action) => pressed.has(action) };
+    for (const e of [...this.entities]) {
+      if (!e.script || e.removed || e.script.started || this.over) continue;
+      e.script.started = true;
+      this.callHook(e, "start");
+    }
   }
 
   private updateScripts(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
@@ -2018,7 +2030,7 @@ export class World {
       isPlayer,
       overlaps: (a, b, margin) => world.physics.overlaps(a, b, margin),
       raycast: (from, to, ignore) => world.physics.raycast(world.physicsHost, from, to, { ignore, sensors: true }),
-      spawn: (prefab, components, owner) => world.spawnPrefab(prefab, components, owner),
+      spawn: (prefab, components, owner, id) => world.spawnPrefab(prefab, components, owner, id),
       projectileSpeed: (prefab) => {
         const p = world.prefabs[prefab]?.components.projectile as { speed?: number } | undefined;
         return p ? (p.speed ?? (world.dimensions === 3 ? 20 : 480)) : undefined;
@@ -2038,7 +2050,7 @@ export class World {
   }
 
   /** A prefab made into an entity by combat or a spawner, checked once per prefab, with components merged over it. */
-  private spawnPrefab(prefab: string, overrides: Record<string, Record<string, unknown>>, owner: string): Entity {
+  private spawnPrefab(prefab: string, overrides: Record<string, Record<string, unknown>>, owner: string, wanted?: string): Entity {
     let base = this.checkedPrefabs.get(prefab);
     if (!base) {
       const def = this.prefabs[prefab];
@@ -2055,8 +2067,8 @@ export class World {
       base = def.components;
       this.checkedPrefabs.set(prefab, base);
     }
-    let id = `${owner}-${++this.spawnCount}`;
-    while (this.get(id)) id = `${owner}-${++this.spawnCount}`;
+    let id = wanted !== undefined && !this.get(wanted) ? wanted : `${owner}-${++this.spawnCount}`;
+    while (this.get(id) && id !== wanted) id = `${owner}-${++this.spawnCount}`;
     const entity = this.createEntity({ id, components: mergeComponents(base, overrides) });
     this.entities.push(entity);
     return entity;

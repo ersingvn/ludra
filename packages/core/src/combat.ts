@@ -173,8 +173,8 @@ export interface CombatHost {
   overlaps(a: Entity, b: Entity, margin?: number): boolean;
   /** The first body on the line, sensors included. */
   raycast(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, ignore: Entity[]): { entity: Entity; x: number; y: number; z?: number } | undefined;
-  /** A prefab made into an entity (validated), with these components merged over it. Its id starts with `owner`. */
-  spawn(prefab: string, components: Record<string, Record<string, unknown>>, owner: string): Entity;
+  /** A prefab made into an entity (validated), with these components merged over it. Its id is `id` when given and free, else starts with `owner`. */
+  spawn(prefab: string, components: Record<string, Record<string, unknown>>, owner: string, id?: string): Entity;
   /** How fast a prefab's projectile flies (its speed, or the default), or undefined when it has no projectile. */
   projectileSpeed(prefab: string): number | undefined;
   random(): number;

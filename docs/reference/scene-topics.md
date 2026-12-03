@@ -21,7 +21,9 @@ Scene-level settings that aren't one component, and the pointer in input scripts
 A wave:
   spawn   the groups it sends: [{ prefab, count = 1, every = 0.5 s (0 = all at once), delay = 0 s,
           from (an entity's position) or x, y (3D: z), area { width, height, depth } to scatter in
-          (by the world's seed), path they walk: a track's id or [[x, y], ...] (they get a "follow") }]
+          (by the world's seed), path they walk: a track's id or [[x, y], ...] (they get a "follow"),
+          id: what tests call them ("queen"; "queen-1", "queen-2"... when count > 1) }]
+          Without an id they are wave<n>-<prefab>-<k>: "wave2-wasp-3" is wave 2's third wasp.
   delay   seconds after the wave before it is cleared (default 2; the first wave starts at once)
   at      or: seconds into the scene (overlapping waves are fine)
   win     clearing it wins the level

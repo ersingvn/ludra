@@ -493,7 +493,7 @@ export interface RenderContext {
  * ```
  */
 export interface Script {
-  /** Runs once, on the entity's first frame. */
+  /** Runs once, on the entity's first frame. The scene's entities start before anything else on frame 1 (input, pointer, physics). */
   start?(ctx: ScriptContext): void;
   /** Runs every frame, after player input and before physics. */
   update?(ctx: ScriptContext): void;
@@ -542,7 +542,7 @@ export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "
 
   import type { Script } from "@ludra/core";
   export default {
-    start(ctx) {},           // once, on the entity's first frame
+    start(ctx) {},           // once, on the entity's first frame (scene entities: before input on frame 1)
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
     click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)

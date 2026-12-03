@@ -393,6 +393,15 @@ describe("waves", () => {
     assert.equal(w.snapshot().wave, 2);
   });
 
+  test("what waves spawn has names tests can use: wave<n>-<prefab>-<k>, or the group's id", () => {
+    const named = [
+      { spawn: [{ prefab: "grunt", count: 2, every: 0.1, x: 500, y: 400 }, { prefab: "grunt", count: 1, x: 500, y: 300 }, { prefab: "grunt", id: "queen", x: 300, y: 300 }, { prefab: "grunt", id: "guard", count: 2, every: 0, x: 200, y: 300 }] },
+    ];
+    const w = run(arena([], { prefabs: { grunt }, waves: named }), "", 0.5);
+    assert.deepEqual(events(w, "spawn").map((e) => e.entity).sort(), ["guard-1", "guard-2", "queen", "wave1-grunt-1", "wave1-grunt-2", "wave1-grunt-3"]);
+    assert.ok(validateScene({ prefabs: { grunt }, waves: [{ spawn: [{ prefab: "grunt", id: "a b", x: 0, y: 0 }] }], entities: [] }).diagnostics.some((d) => d.path === "waves[0].spawn[0].id"));
+  });
+
   test("at starts a wave on the clock, even while the one before is still out", () => {
     const timed = [{ spawn: [{ prefab: "grunt", x: 500, y: 400 }] }, { at: 1, spawn: [{ prefab: "grunt", x: 500, y: 300 }] }];
     const w = run(arena([], { prefabs: { grunt }, waves: timed }), "", 1.5);

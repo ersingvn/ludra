@@ -297,3 +297,18 @@ describe("component views (v1.0 fix E)", () => {
     assert.equal(world.get("p")!.flight!.maxSpeed, 30);
   });
 });
+
+describe("unset assertions", () => {
+  test("flags.x == null and <id>.state.<key> == null say whether it is set at all", () => {
+    const setter: Script = { update: ({ world, self }) => void (world.frame === 2 && ((world.flags.oil = false), (self.state.lit = 0))) };
+    const scene: SceneDef = { entities: [scripted("lamp", "lamp.ts")] };
+    const check = (inputs: string, asserts: string[]) => runTest(scene, { name: "t", duration: "0.1s", inputs, assert: asserts }, { scripts: { "lamp.ts": setter } });
+    const result = check("", ["flags.oil != null", "lamp.state.lit != null", "flags.never == null", "lamp.state.never == null", "flags.oil == false"]);
+    assert.ok(result.pass, JSON.stringify(result.results));
+    const early = runTest(scene, { name: "t", duration: "1f", assert: ["flags.oil == null", "lamp.state.lit == null"] }, { scripts: { "lamp.ts": setter } });
+    assert.ok(early.pass, JSON.stringify(early.results));
+    assert.throws(() => parseAssertion("score == null"), /only flags/);
+    assert.throws(() => parseAssertion("flags.oil > null"), /== or !=/);
+  });
+});
+

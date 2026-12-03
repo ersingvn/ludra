@@ -184,6 +184,14 @@ describe("clickable, selection and ui", () => {
     assert.deepEqual(commanded.interaction.selected, ["a", "b"], "a command keeps the selection");
   });
 
+  it("a click on the very first frame lands on what start hooks placed", () => {
+    const deal: Script = { start: ({ self }) => void ((self.x = 100), (self.y = 100)) };
+    const world = new World({ entities: [{ id: "b", components: { transform: { x: 500, y: 500 }, sprite: { width: 40, height: 40 }, clickable: {}, script: { src: "deal.ts" } } }] }, { scripts: { "deal.ts": deal } });
+    const script = InputScript.parse("click:100,100");
+    simulate(world, script, script.totalFrames + 2);
+    assert.equal(world.events.filter((e) => e.type === "click").length, 1);
+  });
+
   it("units see the command in ctx.events (ids and where), and dead units leave the selection", () => {
     const orders: string[] = [];
     const unit: Script = {

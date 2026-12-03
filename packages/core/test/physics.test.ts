@@ -172,3 +172,24 @@ describe("forces and raycasts under arcade physics", () => {
     assert.match(diagnostics.find((d) => d.code === "W_RAPIER_ONLY")!.message, /the joint component/);
   });
 });
+
+describe("land", () => {
+  test("fires when something comes down on a floor, never in a world without gravity", () => {
+    const scene = (gravity: number): SceneDef => ({
+      world: { gravity },
+      entities: [
+        { id: "floor", components: { transform: { x: 200, y: 300 }, body: { type: "static", width: 400, height: 20 } } },
+        { id: "mover", components: { transform: { x: 200, y: 200 }, body: { type: "dynamic", width: 20, height: 20 }, script: { src: "down.ts" } } },
+      ],
+    });
+    const down: Script = { update: ({ self }) => void (self.vy = Math.max(self.vy, 200)) };
+    const lands = (gravity: number) => {
+      const w = new World(scene(gravity), { scripts: { "down.ts": down } });
+      for (let i = 0; i < 60; i++) w.step(new Set());
+      return w.events.filter((e) => e.type === "land").length;
+    };
+    assert.equal(lands(1800), 1);
+    assert.equal(lands(0), 0, "top-down: bumping into a wall isn't landing");
+  });
+});
+
