@@ -5,8 +5,9 @@ Start from `--template puzzle` for the grid, and read `genres/puzzle.md` first. 
 ## The parts
 
 - **Turns**: `"turns": { "steps": 1, "wait": "action" }` at scene level. The player's move ends its turn, then every `gridMove` with `ai` takes `steps` steps. `wait` is a key that passes the turn. Scripts read `world.turn` and call `world.endTurn()`; the `turn` event fires each turn.
-- **Monsters**: `gridMove` with `"ai": "chase"` (walks the shortest way to the player and `bump`s it when next to it), `"flee"` or `"wander"` (seeded). A script on the monster turns a bump into an attack (`world.damage`).
-- **The hero**: `"gridMove": { "player": true }` and `health`. Bumping into a monster is an attack: listen for it in the hero's script by checking what is in the next cell (`world.grid.at(col, row)`).
+- **Monsters**: `gridMove` with `"ai": "chase"` (walks the shortest way to the player and `bump`s it when next to it), `"flee"` or `"wander"` (seeded). With `health` and `"attack": 1` on its `gridMove`, a chaser's bump strikes the hero, no script needed.
+- **The hero**: `"gridMove": { "player": true, "attack": 2 }` and `health`. Bumping into a monster (a solid thing with `health` on another team) strikes it for `attack` damage and ends the turn without counting as a move. For more (a crit, a status), a script reads what happened in `ctx.events` in `update`: `for (const e of ctx.events) if (e.name === "hit" && e.entity === self.id) ...` (`bump` carries `data.other`, `hit` carries `from`, `amount`, `health`).
+- **Scripts read and steer movers**: `self.gridMove` (`col`, `row` read; `kind`, `ai`, `attack`, `every` written: a monster that wakes up, a hero that powers up), `self.team` (its `health` team).
 - **Dungeons**: generate them in a script with `world.random()` (seeded, so a seed is a level you can test) and place walls, monsters and loot with `world.grid.place` and `world.spawn`. Or write each floor as a tilemap.
 - **Loot and doors**: `item`s, `lock`s and the inventory, from `reference/structure.md`.
 

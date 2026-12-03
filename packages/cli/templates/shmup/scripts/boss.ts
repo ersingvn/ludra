@@ -2,9 +2,10 @@ import type { Script } from "@ludra/core";
 
 /**
  * The Aurora Warden. Its phases follow its health: a turning ring of petals, then (below two
- * thirds) a fast spiral, then (below one third) a dense ring and an aimed fan together. A script
- * can't change a shooter, so each pattern is its own cannon entity (cannon.ts) that rides on
- * the boss while its phase lasts. Fires "phase" (phase 2 and 3).
+ * thirds) a fast spiral, then (below one third) a dense ring and an aimed fan together. An entity
+ * has one shooter and phase 3 fires two patterns at once, so each pattern is its own cannon entity
+ * (cannon.ts) that rides on the boss while its phase lasts. (One pattern at a time could be a single
+ * shooter that the script retunes: self.shooter.pattern, rate, projectile.) Fires "phase" (phase 2 and 3).
  *
  * It flies in from above to params.top (default 130), then sways from side to side, faster as it weakens.
  */

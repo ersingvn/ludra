@@ -12,6 +12,7 @@ import {
   SOUND_PRESETS,
   SOUND_REFERENCE,
   WAVES_REFERENCE,
+  WORLD_REFERENCE,
   type FieldSpec,
 } from "@ludra/core";
 import { HELP } from "./help.ts";
@@ -70,7 +71,7 @@ function componentsDoc(): string {
     "# Components",
     GENERATED,
     "",
-    "Every component an entity can have, and every field. The same as `npx @ludra/cli components` (add a name for one). Scene-level topics (waves, grid, sounds, dialogue lines, the pointer) are in [scene-topics.md](scene-topics.md); the script API is in [scripts.md](scripts.md).",
+    "Every component an entity can have, and every field. The same as `npx @ludra/cli components` (add a name for one). Scene-level topics (world settings, waves, grid, sounds, dialogue lines, the pointer) are in [scene-topics.md](scene-topics.md); the script API is in [scripts.md](scripts.md).",
     "",
     COMPONENT_NAMES.map((name) => `[${name}](#${name})`).join(" · "),
     "",
@@ -126,6 +127,7 @@ function topicsDoc(): string {
     "",
     "Scene-level settings that aren't one component, and the pointer in input scripts.",
     "",
+    ...topic("World and scene settings", "world", WORLD_REFERENCE),
     ...topic("Waves", "waves", WAVES_REFERENCE),
     ...topic("Grid and turns", "grid", GRID_REFERENCE),
     ...topic("The pointer", "pointer", POINTER_REFERENCE),

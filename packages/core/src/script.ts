@@ -250,6 +250,17 @@ export interface ScriptWorld {
   /** A number in [0, 1). Seeded by `world.seed`, so runs stay deterministic. Never use Math.random. */
   random(): number;
   /**
+   * Trigonometry (radians) that gives the same bits on every machine. Math.sin, Math.cos, Math.atan2
+   * and friends may round differently per platform, which breaks replays: game logic uses these.
+   */
+  readonly math: {
+    sin(x: number): number;
+    cos(x: number): number;
+    atan2(y: number, x: number): number;
+    atan(x: number): number;
+    asin(x: number): number;
+  };
+  /**
    * The first body on the line from `from` to `to`: line of sight, lasers, "is there
    * ground ahead?". Sensors are skipped unless `sensors` is true.
    */
@@ -600,6 +611,8 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               race              the race on the scene's track: laps, countdown, racers [{ id, lap, place, best, finished }] | undefined
               beat              the beat clock: bpm, beat, index, phase 0..1, onBeat, notes (tally), upcoming | undefined
               random()          deterministic, seeded by world.seed. Never use Math.random or Date
+              math.sin/cos/atan2/atan/asin   deterministic trigonometry (radians). Game logic never uses
+                                Math.sin, Math.cos, Math.atan2...: they round differently per machine
               raycast(from, to, { ignore?, sensors? }) -> { entity, x, y, distance, normal } | undefined
               findPath(from, to, { size?, cell? }) -> [{ x, y }, ...] | undefined   2D: a way around walls
                                 (static bodies) for a walker size px wide, as waypoints to walk in order; ends

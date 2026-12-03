@@ -19,7 +19,7 @@ A card game built with Ludra, a game engine designed for AI agents: a short duel
 ## How the rules work
 
 - A card's `rank` is its cost, its `suit` what it does (`strike`, `ward`, `draw`), and `POWER` in `rules.ts` how much. Add a card: a new entity in the scene plus a line in `POWER` (and its icon in `card.ts`).
-- Only the lantern takes dropped cards (`"drop": true`); the engine moves a card dropped on it. Scripts have no drop hook, so `rules.ts` remembers where every card was last frame: a move from the hand to the lantern that the rules allow is played, anything else is put back where it was with `world.deck(pile).put(card, index)` and fires `refuse`.
+- Only the lantern takes dropped cards (`"drop": true`); the engine moves a card dropped on it. `rules.ts` remembers where every card was last frame: a move from the hand to the lantern that the rules allow is played, anything else is put back where it was with `world.deck(pile).put(card, index)` and fires `refuse`. (A card's own script can judge the move as it lands instead, in `drop(ctx, { on, pile, from })`.)
 - Buttons don't change the game themselves: `button.ts` sets `world.flags.ask` and `rules.ts` answers on the same frame (interaction runs before scripts' `update`). Disable a button with `world.get(id).ui.enabled = false`.
 - Every shuffle uses the world's `seed`, so the same duel deals the same cards and the tests stay valid. Change `"seed"` for another deal (and re-check the tests' card positions).
 - After `win()` or `lose()` the pointer stops working: the player restarts with R (the end screen says so).

@@ -4,8 +4,8 @@ Start from `--template cards` for the pointer and screen UI (read `genres/cards.
 
 ## The parts
 
-- **Selecting units**: `"clickable": { "select": true }`. A click selects one, a drag on empty ground draws a selection box. `world.selected` lists them, `world.select(entities)` sets them, and the `select` event fires with their ids.
-- **Commands**: a click on the ground with something selected fires `command` (with the selected ids). A script on each unit (or one manager) reads `world.pointer` and walks the selected units there with `world.findPath(self, { x, y }, { size })`, or gives them a `follow` with `"to"`.
+- **Selecting units**: `"clickable": { "select": true }`. A click selects one, a drag on empty ground draws a selection box. `world.selected` lists them (a unit that dies leaves it), `world.select(entities)` sets them, and the `select` event fires with their ids. `self.clickable.enabled = false` takes a unit out of selection for a while (stunned, building); `self.team` tells friend from foe.
+- **Commands**: a click on the ground with something selected fires `command` (with the selected ids). A script on each unit (or one manager) answers it in `update` from `ctx.events` (`e.name === "command"`: `e.data.ids`, and `e.x`, `e.y` where it was given) and walks the selected units there with `world.findPath(self, { x, y }, { size })`, or gives them a `follow` with `"to"`.
 - **Combat**: units with `health` and a `shooter` (`"aim": "target"`, a `range`) or a `melee`; teams by `health.team` (`genres/shooter.md`).
 - **Economy**: resources are `item`s (`world.items.add("wood", 5)`), shown by `ui` text (`"Wood {items.wood}"`) and bars. Buildings are clickable entities whose script produces resources every few seconds and spends them on a button click to `world.spawn` a unit.
 - **Time**: everything runs on the simulation clock (`world.time`), so production, cooldowns and timers are deterministic and testable.

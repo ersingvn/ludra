@@ -27,7 +27,7 @@ Decide the look in `game.md` first, and make it this game's own: what comes with
 
 ## Changing the circuit
 
-- **The points live in two places**: `track.points` (the race) and `params.points` of the circuit's script (the painting), because a script can't read another component. Change both together, and `width` / `every` too.
+- **The track is the one place for the circuit's shape**: `scripts/race.ts` paints the road, gates and minimap from `self.track` (points, width, every). A script on another entity reads it with `world.get("circuit").track`.
 - Keep corners smooth: lay many points through a bend (this circuit has one every 90 px) and raise `every` so gates stay ~270 px apart, close enough that a shortcut across the infield misses one.
 - After changing the track or the cars, run `npx @ludra/cli solve --time 10m` (three laps take it about six minutes): it drives the best line it can find, prints its lap times and the route as a test. Paste the route into `tests/` (the "best line" test) and update the lap-time bounds.
 - The tests prove the race from both ends: the solver's line (drifting all the way, laps ~18 s) wins easily, and a clean line on gas and steering alone (laps ~21 s, no drift or boost presses, so `review` can check it leaves a person room) still wins narrowly, while a slower clean line (~22.5 s) finishes behind and loses. Opponents lap in 23.7 to 25.2 s. Keep that ladder when you tune: drifting well should be the difference between a close race and a clear win.
@@ -49,7 +49,7 @@ Never call a change done until `ludra check`, `ludra test` and `ludra review` ar
 ## Rules of thumb
 
 - Coordinates are entity centers in pixels; +y is down. The world has no gravity (`"gravity": 0`).
-- Game logic (`update` hooks) must not call `Math.sin`, `Math.cos`, `Math.atan2` and friends: engines round them differently, and the race must replay the same everywhere. Draw and sound hooks may.
+- Game logic (`update` hooks) must not call `Math.sin`, `Math.cos`, `Math.atan2` and friends: engines round them differently, and the race must replay the same everywhere. Use `world.math.sin`, `.cos`, `.atan2`, `.atan`, `.asin` (same bits on every machine). Draw and sound hooks may use `Math`.
 - `world.race` gives scripts the race: `laps`, `countdown`, and `racers` (best place first) with `lap`, `place`, `best`, `finished` and `laps` (each lap's time). Tests read `race.<id>.place`, `.lap`, `.best`, `.finished`.
 - Events: `gate`, `lap` (`lap`, `lapTime`, `best`), `finish` (`place`, `raceTime`), `boost` (`kind`: "boost" or "drift"). They fire for every racer: filter by `entity` in draw and sound hooks to answer only the player's.
 - Art and sound never change gameplay. Make the race good first, then dress it.

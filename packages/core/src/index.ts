@@ -50,6 +50,7 @@ export {
   type Projectile,
   type Shooter,
 } from "./combat.ts";
+export { WORLD_REFERENCE } from "./scene-reference.ts";
 export { currentWave, unwinnableWaves, WAVES_REFERENCE, type Spawner, type WaveDef, type WaveSpawn } from "./spawn.ts";
 export { drawHealth } from "./combat-ui.ts";
 export { gateIndices, nearestOnPath, pathShape, pointAlong, raceDistance, raceView, trackWidth, type FollowState, type PathShape, type RaceView, type Racer, type TrackState } from "./track.ts";

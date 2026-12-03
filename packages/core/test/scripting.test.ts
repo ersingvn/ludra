@@ -116,6 +116,19 @@ describe("script hooks", () => {
     assert.deepEqual(rolls(7), rolls(7));
     assert.notDeepEqual(rolls(7), rolls(8));
   });
+
+  test("world.math: deterministic trigonometry for game logic (v1.0)", () => {
+    const aim: Script = {
+      start: ({ self, world }) => {
+        const m = world.math;
+        self.state.angle = m.atan2(1, 1);
+        self.state.dir = [m.cos(Math.PI / 3), m.sin(Math.PI / 6)];
+      },
+    };
+    const state = run({ entities: [scripted("turret", "aim.ts")] }, { "aim.ts": aim }, "", 0.1).snapshot().entities.turret!.state!;
+    assert.ok(Math.abs((state.angle as number) - Math.PI / 4) < 1e-15);
+    for (const v of state.dir as number[]) assert.ok(Math.abs(v - 0.5) < 1e-15);
+  });
 });
 
 describe("script errors", () => {

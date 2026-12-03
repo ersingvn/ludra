@@ -65,6 +65,15 @@ describe("combat fixtures", () => {
     const all = JSON.parse(ludra("components", "--json").out);
     assert.ok(all.effects.events.includes("hit") && all.effects.events.includes("waveclear"));
   });
+
+  test("ludra components world prints the scene's settings; an unknown name is an error (v1.0)", () => {
+    const world = ludra("components", "world");
+    assert.equal(world.code, 0, world.out);
+    for (const field of ["gravity", "respawnGrace", "physics", "dimensions", "testScenes"]) assert.match(world.out, new RegExp(field));
+    const typo = ludra("components", "shoter");
+    assert.notEqual(typo.code, 0);
+    assert.match(typo.out, /Unknown component or topic "shoter"/);
+  });
 });
 
 describe("the tools on combat", () => {

@@ -8,7 +8,7 @@ Start from `--template physics`: a working Rapier level with a crate pushed to c
 - **Shapes**: `box`, `circle`, `capsule`, `polygon` (wedges, rocks), `polyline` (hills).
 - **Joints**: hinges for doors, wheels, seesaws and pendulums, sliders for pistons, welds for compound objects, ropes and springs.
 - **Forces from scripts**: `self.applyImpulse` for a kick, `self.applyForce` for thrusters and wind, `world.raycast` for lasers and line of sight.
-- **The player** walks up slopes, steps onto ledges, pushes crates and rides moving platforms, with the same jump as arcade physics.
+- **The player** walks up slopes, steps onto ledges, pushes crates and rides moving platforms, with the same jump as arcade physics. Ground is only what is under it and no steeper than `maxSlope`, so it can't climb the side of a crate or pillar it pushes. It presses down on what it stands on with `weight` (1 = its own weight; `platformer.weight`, `character.weight` in 3D): a seesaw tips under it, a scale sinks.
 
 ## Variants
 

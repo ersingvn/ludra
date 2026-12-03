@@ -12,7 +12,7 @@ Start from `--template shmup`: a ship, enemy waves, a boss with a bullet pattern
     "projectile": { "speed": 720, "life": 1 },
     "damage": { "amount": 1, "to": ["enemy"] } } }
   ```
-- **Aim**: `"aim": -90` (straight up), `"facing"` (where it moves), `"pointer"` (the mouse or a finger), `"stick"`, `"target"` (the nearest thing it can hurt; enemies aim at the player this way).
+- **Aim**: `"aim": -90` (straight up), `"facing"` (where it moves), `"pointer"` (the mouse or a finger), `"stick"`, `"target"` (the nearest thing it can hurt; enemies aim at the player this way). With projectiles, `"lead": "auto"` (the default) shoots where a moving target will be, except at a player: turrets hit fast enemies, and enemy fire stays dodgeable. `"always"` leads the player too (a sniper), `"never"` doesn't lead.
 - **Patterns**: `"pattern": { "count": 12, "spread": 360, "spin": 40 }` fires a ring that spirals. A fan is `"count": 5, "spread": 60`. Bullet hell is patterns layered on patterns.
 - **Enemies**: `health` (with `score` for points and `drop` for a power-up), `damage` so ramming hurts, and a `shooter` with `range` or `delay`. They walk a `follow` path (`"path": [[240, 700]]` or a track's id), dive, or sit still.
 - **Spawning from scripts**: `world.spawn({ prefab, components: { transform: { x, y } } })` makes any prefab, turrets that fire their own bullets included.
@@ -41,5 +41,6 @@ Start from `--template shmup`: a ship, enemy waves, a boss with a bullet pattern
 ## Proof
 
 - A test that holds fire and wins: `"won == true"`, `"events.waveclear == 3"`, `"alive.enemy == 0"`, `"health.ship >= 1"`.
+- Wave enemies are named `wave<n>-<prefab>-<k>` (`wave1-drone-3`), or by a group's `"id"` (`"id": "boss"`; `"guard-1"`, `"guard-2"`... when `count` > 1): `"health.boss == 0"`, `"boss.exists == false"`.
 - A test that doesn't fire and checks the ship takes hits and blinks: `"health.ship == 1"`, `"events.hit == 2"`.
 - `fuzz` reports waves nothing can kill and how far random play gets. `review` asks for a test that clears each wave (`R_UNTESTED_WAVE`) and flags enemies nothing can hurt (`R_UNKILLABLE`).

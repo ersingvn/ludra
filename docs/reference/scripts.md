@@ -59,6 +59,8 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               race              the race on the scene's track: laps, countdown, racers [{ id, lap, place, best, finished }] | undefined
               beat              the beat clock: bpm, beat, index, phase 0..1, onBeat, notes (tally), upcoming | undefined
               random()          deterministic, seeded by world.seed. Never use Math.random or Date
+              math.sin/cos/atan2/atan/asin   deterministic trigonometry (radians). Game logic never uses
+                                Math.sin, Math.cos, Math.atan2...: they round differently per machine
               raycast(from, to, { ignore?, sensors? }) -> { entity, x, y, distance, normal } | undefined
               findPath(from, to, { size?, cell? }) -> [{ x, y }, ...] | undefined   2D: a way around walls
                                 (static bodies) for a walker size px wide, as waypoints to walk in order; ends

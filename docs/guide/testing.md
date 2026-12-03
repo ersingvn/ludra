@@ -30,7 +30,7 @@ A Ludra game is proven, not eyeballed. The engine is deterministic: the same inp
 - `scene`: which scene (by default the entry scene); `carry`: what the run starts with from a scene before.
 - `assert`: what must be true, checked at the end unless an assertion says `at`.
 
-Run them with `npx @ludra/cli test`.
+Run them with `npx @ludra/cli test`. Scenes only tests play (a drill, a fixture) are listed in `ludra.json` as `"testScenes": ["scenes/drill.scene.json"]`, so `review` doesn't hold them to being levels.
 
 ## Inputs
 
@@ -77,6 +77,7 @@ events.jump == 1 at end
 events.door-open == 1
 items.key >= 1
 flags.helped == true
+flags.betrayed == null
 ```
 
 Entities, by id, and what scripts keep in `state`:
@@ -108,6 +109,7 @@ notes.perfect >= 30
 ## The tools that find the inputs for you
 
 - `npx @ludra/cli solve` searches for a win and prints the route as a test. For grid puzzles it searches every arrangement exactly; for races it drives the track.
-- `npx @ludra/cli fuzz` plays hundreds of random sessions: crashes, softlocks, where players die.
+- `npx @ludra/cli fuzz` plays hundreds of random sessions: crashes, softlocks, death loops, where players die.
+- When neither can play your game (pointer aim, flight), an autopilot steers from the world state each frame and prints the inputs: `openGame` from `@ludra/cli/game` loads the game the way the CLI does (the `make-games` skill has the recipe).
 - `npx @ludra/cli review` checks the tests themselves: mechanics no test uses, jumps that need frame-perfect timing, buttons nobody presses, waves nobody clears.
 - `npx @ludra/cli replay --test` turns a person's recorded play (from `ludra dev`) into tests.

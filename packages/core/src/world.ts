@@ -36,7 +36,7 @@ import {
   type ScriptWorld,
   type SpawnDef,
 } from "./script.ts";
-import { atan2, cos, sin } from "./dmath.ts";
+import { asin, atan, atan2, cos, sin } from "./dmath.ts";
 import {
   addItem,
   applyEffects,
@@ -532,6 +532,9 @@ function cloneEntities(entities: readonly Entity[]): Entity[] {
  * and contains no randomness or wall-clock time, so the same scene and inputs
  * always produce the same result.
  */
+/** world.math: trigonometry with the same bits on every machine, for game logic in scripts. */
+const SCRIPT_MATH = Object.freeze({ sin, cos, atan2, atan, asin });
+
 export class World {
   /** 2, or 3 for a 3D world (metres, +y up, Rapier 3D). */
   readonly dimensions: 2 | 3;
@@ -1824,6 +1827,7 @@ export class World {
         world.guard("world.random (it advances the game's seed; use ctx.random in draw hooks)");
         return world.random();
       },
+      math: SCRIPT_MATH,
     };
     return this.scriptApi;
   }

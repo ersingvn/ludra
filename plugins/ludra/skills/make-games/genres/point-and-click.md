@@ -5,8 +5,8 @@ Start from `--template cards` for the pointer and screen UI (read `genres/cards.
 ## The parts
 
 - **Scenes are rooms.** Each room is a scene with a painted backdrop (an SVG or a draw hook), and doors are `clickable` entities (or `ui` buttons with `goto`) that call `world.goto("scenes/hall.scene.json")`. Items and flags carry over between scenes.
-- **Hotspots**: `clickable` entities over the backdrop. A click script looks, picks up (`world.items.add`), or uses the held item (`world.items.get`). `hover` events show the hotspot's name.
-- **Inventory**: a `ui` panel of `slot`s at the bottom, items as draggable entities; dropping an item on a hotspot is "use X on Y": the item's script checks in `update`, on `world.pointer.released`, what the pointer is `over`.
+- **Hotspots**: `clickable` entities over the backdrop. A click script looks, picks up (`world.items.add`), or uses the held item (`world.items.get`). `hover` events show the hotspot's name. `self.clickable.enabled = false` switches a hotspot off once it is used up. An invisible hotspot keeps a sprite for its size with `opacity: 0`; review doesn't count it as a flat shape.
+- **Inventory**: a `ui` panel of `slot`s at the bottom, items as draggable entities; dropping an item on a hotspot is "use X on Y": the item's script gets `drop(ctx, { on, pile, from })` when it is let go, with `on` the entity under it. Put it back to refuse.
 - **Conversations**: `dialogue` on characters, with choices that `set` flags and `give` or `take` items. A dialogue opens when a player character is within its `range` and presses action, so give the game a walking hero (`topdown` or `platformer`) that clicks walk to. In a game with no hero, a click script shows the lines itself in a `ui` text or a `drawUI` hook, and sets flags and items directly.
 - **Puzzles**: flags and items gate progress, like locks and keys.
 
@@ -23,6 +23,7 @@ Start from `--template cards` for the pointer and screen UI (read `genres/cards.
 
 ## Proof
 
-- Tests that click through: `"items.key >= 1"`, `"flags.door == \"open\""`, `"events.talk >= 1"`, and finally `"won == true"`.
+- Tests that click through: `"items.key >= 1"`, `"flags.door == \"open\""`, `"flags.ghost == null"` (never set), `"events.talk >= 1"`, and finally `"won == true"`. A click on the very first frame lands on what the scene's `start` hooks placed.
+- A room the player only passes through is proven by `"events.goto >= 1"`, not by winning it. `play --carry '{"items":{"key":1}}' --scene scenes/hall.scene.json` starts a room with what the player brings, and `play` follows `world.goto` into the next room.
 - A test for a later scene starts with what the player brings: `"carry": { "items": { "key": 1 } }`.
 - `review` flags dialogue no test talks to, and buttons no test clicks.

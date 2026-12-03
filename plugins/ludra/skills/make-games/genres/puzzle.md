@@ -12,7 +12,13 @@ Start from `--template puzzle`: a push puzzle on a grid, with undo, a solver-pro
 - **Ice**: `"slide": true` keeps a mover going until something stops it. `solve` can't search a level that mixes sliding and non-sliding pushables yet: keep each level one or the other.
 - **More levels**: `"grid": { "cell": 40, "next": "scenes/level-2.scene.json" }` moves on once the puzzle is solved (a `goal`'s own `next` wins when the player reaches it). The `puzzle` template's `rules.ts` wins and moves on itself, because it also carries a move tally to the next level.
 - **Undo**: `"undo": "action"` takes back a move, and `world.undo()` from a script. R restarts.
-- **Match-3 and falling blocks** are scripts on top of the grid: `world.grid.matches(3)` returns runs of the same `gridMove.kind`, `world.grid.fall()` drops things with a kind down each column, `world.grid.fullRows()` finds full rows, and `world.grid.swap(a, b)`, `place`, `move`, `at`, `free` change and read the board. A swap by drag uses `clickable` (`genres/cards.md`).
+- **Match-3 and falling blocks** are scripts on top of the grid. What the helpers return:
+  - `world.grid.matches(3)`: groups (arrays) of entities, each group a run of 3 or more of the same `gridMove.kind` in a row or column (touching runs are one group).
+  - `world.grid.fall()`: how many things moved down; `world.grid.fullRows()`: row numbers, top to bottom.
+  - `world.grid.cellOf(e)` and `toCell(x, y)`: `{ col, row }`; `center(col, row)`: `{ x, y }` in px; `at(col, row)`: the entities there; `free` and `wall`: booleans.
+  - `world.grid.swap(a, b)`, `move(e, dx, dy)` (false when blocked) and `place(e, col, row)` change the board; `x`, `y` are the corner of cell 0,0, `columns`, `rows`, `cell` its size.
+  - A swap by drag uses `clickable` (`genres/cards.md`).
+- Tilemap tiles become entities named `<tilemap id>-<row>-<col>` (`level-3-7`), so tests and scripts can reach one.
 
 ## Numbers
 

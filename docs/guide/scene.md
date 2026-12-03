@@ -25,7 +25,7 @@ An entity is an `id` and its `components`. Positions are the center of the entit
 | Key | What it is |
 | --- | --- |
 | `name` | The scene's title. |
-| `world` | `width`, `height` (px), `gravity` (px/s², 1800), `background`, `seed` (for `world.random()`), `lives`, `physics` (`"arcade"` or `"rapier"`), `dimensions` (2 or 3), `fallLimit` (3D), `save` (false: never offer Continue). |
+| `world` | `width`, `height` (px), `gravity` (px/s², 1800), `background`, `seed` (for `world.random()`), `lives`, `physics` (`"arcade"` or `"rapier"`), `dimensions` (2 or 3), `fallLimit` (3D), `respawnGrace` (seconds enemies spare a respawned player, 1), `save` (false: never offer Continue). `npx @ludra/cli components world` prints them all. |
 | `effects` | Event name → a sound, particles and screen shake. Built-in events and any a script fires. |
 | `sounds`, `music` | The game's own sounds (synthesized or files) and music written as notes. [Scene topics](../reference/scene-topics.md#sounds-and-music). |
 | `fonts` | Font name → `"google"` or a file in `assets/`. |

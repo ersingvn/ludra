@@ -5,8 +5,8 @@ import type { Script } from "@ludra/core";
  * script only paints: the grass, the road with its kerbs, corner boards, tyre walls, the grandstand
  * and the trees, skid marks under every car, the next gate, and the whole HUD (drawUI).
  *
- * Scripts can't read another component, so params.points is a copy of track.points:
- * change the circuit's shape in both places (and width / every too).
+ * It reads the circuit's shape, width and gates from its own track (self.track), so the track
+ * component is the only place to change them.
  */
 
 const TITLE = "'Racing Sans One', 'Chakra Petch', system-ui, sans-serif";
@@ -46,11 +46,13 @@ function distanceToRoad(pts: Point[], x: number, y: number): number {
   return best;
 }
 
-function geometry(local: Record<string, unknown>, params: Record<string, unknown>, worldW: number, worldH: number): Geometry {
+type Track = { readonly points: readonly (readonly number[])[]; readonly width: number; readonly every: number };
+
+function geometry(local: Record<string, unknown>, track: Track, worldW: number, worldH: number): Geometry {
   if (local.geo) return local.geo as Geometry;
-  const pts = params.points as Point[];
+  const pts = track.points.map((p) => [p[0]!, p[1]!] as Point);
   const n = pts.length;
-  const width = params.width as number;
+  const width = track.width;
   const dir: Point[] = [];
   const turn: number[] = [];
   let length = 0;
@@ -127,11 +129,12 @@ export default {
     if (self.state.start === undefined && world.race) self.state.start = Math.round((world.time + world.race.countdown) * 100) / 100;
   },
 
-  draw({ g, params, world, local, time, view, recent, burst }) {
-    const geo = geometry(local, params, world.width, world.height);
+  draw({ g, self, params, world, local, time, view, recent, burst }) {
+    const track = self.track!;
+    const geo = geometry(local, track, world.width, world.height);
     const { pts, dir, turn } = geo;
     const n = pts.length;
-    const width = params.width as number;
+    const width = track.width;
     const half = width / 2;
     const left = view.cameraX - 200;
     const top = view.cameraY - 200;
@@ -315,7 +318,7 @@ export default {
 
     // The player's next gate: a pulsing band of light across the road.
     const player = params.player as string;
-    const every = params.every as number;
+    const every = track.every;
     for (const gate of recent("gate", 1)) if (gate.entity === player) local.next = ((gate.data as { gate: number }).gate + every) % n;
     const next = (local.next as number | undefined) ?? every;
     if (!world.won && !world.lost) {
@@ -442,7 +445,7 @@ export default {
     }
 
     // Minimap, bottom left, every car as a dot in its color.
-    const pts = params.points as Point[];
+    const pts = self.track!.points as readonly (readonly number[])[];
     {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
