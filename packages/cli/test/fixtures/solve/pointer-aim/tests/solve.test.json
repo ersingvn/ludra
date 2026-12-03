@@ -1,0 +1,14 @@
+{
+  "tests": [
+    {
+      "name": "aiming at the post and holding fire wins",
+      "inputs": "move:60,120:1f, action:4s",
+      "assert": ["won == true", "deaths == 0"]
+    },
+    {
+      "name": "firing straight ahead misses",
+      "inputs": "move:400,100:1f, action:4s",
+      "assert": ["won == false"]
+    }
+  ]
+}

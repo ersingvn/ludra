@@ -1,7 +1,7 @@
 import { racePlayer, solveRace } from "./race.ts";
 import { FPS } from "./time.ts";
 import { gridInputs, gridPuzzle, solveGridPuzzle, type GridPuzzle } from "./grid.ts";
-import { InputScript } from "./input.ts";
+import { InputScript, lookOf, pointerOf, withInput } from "./input.ts";
 import type { Action } from "./types.ts";
 import type { Entity, World, WorldSave } from "./world.ts";
 
@@ -55,6 +55,8 @@ export interface TimingWindow {
   late: number;
   /** early + late + 1, in frames. 6 (0.1 s) or fewer is tight for a person. */
   width: number;
+  /** When a press a frame late (or early) fails: what went wrong, e.g. "the player died at 12.30s". */
+  why?: string;
 }
 
 export interface SolveResult {
@@ -521,6 +523,7 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
   const saves = new Map<number, WorldSave>();
   const landings: { frame: number; on: string | undefined; y: number }[] = [];
   const pickups: { frame: number; item: string }[] = [];
+  const progress: { frame: number; kind: string }[] = [];
   let wonAt = Infinity;
   for (let f = 0; f < limit && !base.over; f++) {
     if (canSave && f % 10 === 0) saves.set(f, base.save());
@@ -532,8 +535,10 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
         landings.push({ frame: base.frame, on: p.body?.standingOn?.id, y: p.transform.y });
       }
       if (event.type === "collect" && event.entity === playerId) pickups.push({ frame: base.frame, item: event.item });
+      const kind = progressKind(event, playerId);
+      if (kind) progress.push({ frame: base.frame, kind });
     }
-    if (isGoal(base)) wonAt = base.frame;
+    if (isGoal(base) && wonAt === Infinity) wonAt = base.frame;
   }
 
   /**
@@ -548,8 +553,11 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
     const items = pickups.filter((p) => p.frame > press.frame && p.frame <= landing.frame).map((p) => p.item);
     return { landing, items };
   };
+  /** The kinds of progress the run as it is made in these frames: what a press there was for. */
+  const madeBetween = (from: number, to: number) => new Set(progress.filter((p) => p.frame >= from && p.frame <= to).map((p) => p.kind));
 
-  const succeeds = (variant: readonly ReadonlySet<Action>[], from: number, press: { frame: number; end: number }, by: number): boolean => {
+  /** Undefined when the variant still works; otherwise why it doesn't. */
+  const succeeds = (variant: readonly ReadonlySet<Action>[], from: number, press: { frame: number; end: number }, by: number): string | undefined => {
     const goal = outcome(press);
     let world: World;
     let start = 0;
@@ -561,13 +569,23 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
       world = make();
     }
     const deaths = world.deaths;
-    const until = goal ? goal.landing.frame + FPS : limit;
+    // A press that doesn't jump onto something (a shot, a swing, a talk) is judged by what follows it
+    // for a moment: a person reacts to what they see, so a replay that drifts later proves nothing.
+    const horizon = Math.max(press.frame, press.frame + by) + REACTION;
+    const wantedKinds = goal ? undefined : madeBetween(Math.min(press.frame, press.frame + by), horizon);
+    const until = goal ? goal.landing.frame + FPS : Math.min(limit, horizon + 1);
     const wanted = new Set(goal?.items);
+    const madeKinds = new Set<string>();
     for (let f = start; f < until; f++) {
       const seen = world.events.length;
       world.step(variant[f] ?? NOTHING);
-      if (isGoal(world)) return true;
-      if (world.lost || (!allowDeaths && world.deaths > Math.max(deaths, startDeaths))) return false;
+      if (isGoal(world)) return undefined;
+      if (world.lost) return `the game was lost at ${seconds(world.frame)}`;
+      if (!allowDeaths && world.deaths > Math.max(deaths, startDeaths)) return `the player died at ${seconds(world.frame)}`;
+      for (const event of world.events.slice(seen)) {
+        const kind = progressKind(event, playerId);
+        if (kind && world.frame >= Math.min(press.frame, press.frame + by)) madeKinds.add(kind);
+      }
       if (!goal || world.frame <= press.frame + by + 1) continue;
       for (const event of world.events.slice(seen)) {
         if (event.type === "collect" && event.entity === playerId) wanted.delete(event.item);
@@ -576,32 +594,82 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
           // The same thing, or (when either stood on an edge the ground probe missed) the same height.
           const on = p.body?.standingOn?.id;
           const same = on !== undefined && goal.landing.on !== undefined ? on === goal.landing.on : Math.abs(p.transform.y - goal.landing.y) < (p.body?.height ?? 0) / 4;
-          return wanted.size === 0 && same;
+          if (wanted.size > 0) return `it missed ${[...wanted].join(", ")} on the way`;
+          return same ? undefined : `it landed somewhere else at ${seconds(world.frame)}`;
         }
       }
     }
-    return false;
+    if (goal) return "it never landed where the route did";
+    if (!wantedKinds) return "it didn't reach the goal";
+    // Reached the end of the moment alive: it worked if it did what the press was there to do.
+    const missed = [...wantedKinds].filter((k) => !madeKinds.has(k));
+    return missed.length > 0 ? `no ${missed.join(", ")} followed it` : undefined;
   };
 
   // Presses after the win changed nothing (and have no save to start from).
   return presses.filter((press) => press.frame < wonAt).map((press) => {
     const { frame, action, end } = press;
-    // This press moved by `by` frames; every other press stays where it was.
+    // This press moved by `by` frames; every other press stays where it was. The pointer and the look
+    // stay on every frame: moving a press doesn't move the aim.
     const shifted = (by: number) => {
       const variant = frames.map((set, f) => {
-        const copy = new Set(set);
+        const copy = withInput(set, { pointer: pointerOf(set), look: lookOf(set) }) as Set<Action>;
         if (f >= frame && f < end) copy.delete(action);
         return copy;
       });
-      for (let f = frame + by; f < end + by; f++) if (f >= 0) (variant[f] ??= new Set()).add(action);
+      for (let f = frame + by; f < end + by; f++) if (f >= 0) ((variant[f] as Set<Action> | undefined) ?? (variant[f] = new Set())).add(action);
       return variant;
     };
-    let early = 0;
-    while (early < WINDOW_REACH && frame - early - 1 >= 0 && succeeds(shifted(-(early + 1)), frame - early - 1, press, -(early + 1))) early++;
+    let why: string | undefined;
+    // A press on the very first frame can't be earlier: holding it before the start is the same press.
+    let early = frame === 0 ? WINDOW_REACH : 0;
+    while (early < WINDOW_REACH && frame - early - 1 >= 0) {
+      const failed = succeeds(shifted(-(early + 1)), frame - early - 1, press, -(early + 1));
+      if (failed) {
+        if (early === 0) why = `pressed 1 frame early, ${failed}`;
+        break;
+      }
+      early++;
+    }
     let late = 0;
-    while (late < WINDOW_REACH && succeeds(shifted(late + 1), frame, press, late + 1)) late++;
-    return { frame, action, early, late, width: early + late + 1 };
+    while (late < WINDOW_REACH) {
+      const failed = succeeds(shifted(late + 1), frame, press, late + 1);
+      if (failed) {
+        if (late === 0) why = `pressed 1 frame late, ${failed}`;
+        break;
+      }
+      late++;
+    }
+    const width = early + late + 1;
+    return { frame, action, early, late, width, ...(why && width <= 6 ? { why } : {}) };
   });
+}
+
+/** Frames after a press (a shot, a swing) in which it has to do what it did in the route: 1.5 s. */
+const REACTION = 90;
+
+/** Progress a press can be for: something picked up, talked to, opened, beaten, cleared. */
+function progressKind(event: World["events"][number], playerId: string | undefined): string | undefined {
+  switch (event.type) {
+    case "collect":
+    case "pickup":
+    case "talk":
+    case "unlock":
+    case "checkpoint":
+    case "waveclear":
+    case "lap":
+      return event.type;
+    case "dead":
+      return event.entity === playerId ? undefined : "kill";
+    case "custom":
+      return event.name;
+    default:
+      return undefined;
+  }
+}
+
+function seconds(frame: number): string {
+  return `${(frame / FPS).toFixed(2)}s`;
 }
 
 const NOTHING: ReadonlySet<Action> = new Set();

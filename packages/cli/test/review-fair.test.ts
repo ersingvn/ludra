@@ -28,6 +28,11 @@ describe("review: fair", () => {
     assert.ok(!codes.includes("R_TIGHT_TIMING") && !codes.includes("R_FRAME_PERFECT"), codes.join(", "));
   });
 
+  test("moving a press keeps the aim: a held trigger aimed with the pointer isn't called frame-perfect", () => {
+    const codes = review(fixture("pointer-aim"), "--fast").map((f) => f.code);
+    assert.ok(!codes.includes("R_FRAME_PERFECT") && !codes.includes("R_TIGHT_TIMING"), codes.join(", "));
+  });
+
   test("random play finds the pit that traps the player, unless --fast", () => {
     const trap = review(fixture("softlock")).find((f) => f.code === "R_SOFTLOCK");
     assert.ok(trap, "R_SOFTLOCK");
