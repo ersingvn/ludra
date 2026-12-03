@@ -10,11 +10,14 @@ Usage
   ludra new <folder> [--template <name>]       Create a game project (templates: platformer, topdown, breakout,
                                                physics, 3d, shmup, puzzle, cards, racing)
   ludra check [folder] [--json]                Validate every scene; every problem comes with a fix
-  ludra play [folder] [options]                Simulate the game headlessly
+  ludra play [folder] [options]                Simulate the game headlessly; follows world.goto into the next scene
       --scene scenes/level-2.scene.json        Scene to play (default: the entry scene in ludra.json)
+      --carry '{"items":{"oil":1}}'            Start with what the scene before left: score, deaths, lives, items, flags
       --inputs "right:1s, jump:0.4s"           Scripted input. Actions: left right up down jump action wait
       --duration 3s                            Run length (default: inputs + 1s)
-      --watch player,enemy                     Entities in the timeline (default: the players)
+      --watch player,enemy                     Entities in the timeline, with script state when it changes
+                                               (default: the players; 3D adds the heading, yaw°)
+      --events dead,win                        List only these events (types or custom names), all of them
       --every 0.25s                            Timeline sampling interval
       --ascii                                  Print the final frame as a text map
       --columns 120                            Width of the text map (default: 80)
@@ -34,7 +37,9 @@ Usage
       --threshold 24                           How much a colour channel must move to count (0-255)
       --json                                   Machine-readable output
   ludra test [folder] [--json]               Run tests/*.test.json (a test can pick its "scene")
-  ludra solve [folder] [options]               Search the inputs for a way to win; exit 1 when none is found
+  ludra solve [folder] [options]               Search the inputs for a way to win; exit 1 when none is found. Plays
+                                               rhythm charts note by note; says so for games it can't play
+                                               (pointer, flight, turn-based with ai) and what to do instead
       --scene scenes/level-2.scene.json        Scene to solve (default: the entry scene)
       --goal "player.x > 900"                  What counts as done, as a test assertion (default: won == true)
       --time 30s                               How long to search (default: 30s; 2m for minutes)
@@ -42,8 +47,9 @@ Usage
       --allow-deaths                           Accept routes that cost a life
       --seed 1                                 Seed for the search's own choices
       --json                                   Machine-readable output
-  ludra fuzz [folder] [options]                Play random sessions to find crashes, softlocks and where players die;
-                                               exit 1 on crashes, softlocks or a level that can't be won
+  ludra fuzz [folder] [options]                Play random sessions to find crashes, softlocks, death loops and where
+                                               players die (keys, the pointer, a plane or a rhythm chart);
+                                               exit 1 on crashes, softlocks, death loops or a level that can't be won
       --scene scenes/level-2.scene.json        Scene to play (default: the entry scene)
       --sessions 200                           How many sessions
       --seconds 60                             Longest session

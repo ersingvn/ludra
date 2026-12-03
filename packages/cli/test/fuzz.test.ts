@@ -32,7 +32,7 @@ describe("ludra fuzz", () => {
     assert.match(out, /Played 60 random sessions/);
     assert.match(out, /Where players die/);
     assert.match(out, /fall ×\d+: most at \(\d+, \d+\) ×\d+/);
-    assert.match(out, /No crashes or softlocks found/);
+    assert.match(out, /No crashes, softlocks or death loops found/);
   });
 
   test("says when a level can't be won at all, instead of calling every place a trap", () => {

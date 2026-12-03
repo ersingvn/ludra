@@ -33,6 +33,10 @@ export interface FuzzOptions {
   softlocks?: boolean;
   /** Frames the softlock check may search from one place before it gives up (and reports nothing). Default 60,000. */
   checkBudget?: number;
+  /** Frames the first search for a win may take (softlocks are only looked for once a win is found). Default 5 × checkBudget. */
+  startBudget?: number;
+  /** Returns true when the first search for a win must stop, leaving time to play. Default: `deadline`. */
+  startDeadline?: () => boolean;
   /** The action sets to press. Default: from the player's controller. */
   choices?: readonly (readonly Action[])[];
 }
@@ -57,8 +61,16 @@ export interface FuzzResult {
   crashes: (FuzzFinding & { message: string })[];
   /** Places from which no way to win exists (the search ran out of new places), one per area. */
   softlocks: FuzzFinding[];
-  /** Deaths by cause, with the places they happen most. */
+  /**
+   * Deaths by cause, with the places they happen most. Things spawned during play (a wave's wasps)
+   * are counted together by name: "wave2-wasp (spawned)".
+   */
   deaths: { cause: string; count: number; places: { x: number; y: number; z?: number; count: number }[] }[];
+  /**
+   * Death loops: the player died again and again at one place, each death soon after the last (a
+   * respawn inside a hazard, a chaser camping the start). A trap, not difficulty: one per cause and place.
+   */
+  deathLoops: (FuzzFinding & { cause: string; deaths: number })[];
   /**
    * Whether the level can be won from the start at all (a quick solve first): false means it can't,
    * and softlocks aren't looked for. Undefined when that search ran out of budget.
@@ -77,24 +89,38 @@ export interface FuzzResult {
    * moves went. `deadEnds`: grid puzzle arrangements random play reached that can't be solved any
    * more (normal in a push puzzle with undo and restart; a bug in one without), with one example.
    */
-  pointer?: { clicks: number; drags: number; moves: number; deadEnds: number; deadEnd?: FuzzFinding };
+  pointer?: { clicks: number; drags: number; moves: number; deadEnds: number; deadEnd?: FuzzFinding; events: Record<string, number> };
+  /**
+   * Rhythm games (a beat chart and no one to steer): random mashing of the chart's lanes. `hit`: the
+   * share of notes it hit (perfect or good) on average, and in its best session.
+   */
+  chart?: { notes: number; lanes: string[]; hit: number; best: number; wins: number };
+  /** The game's goal is a `goal` entity (so a win means reaching a place). False: a script decides it. */
+  hasGoal: boolean;
 }
+
+/** Deaths in a row, each this soon after the last, at one place: a death loop. */
+const LOOP_DEATHS = 5;
+const LOOP_GAP = 30;
 
 export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
   const sessions = options.sessions ?? 200;
   const maxFrames = Math.round((options.seconds ?? 60) * FPS);
   const random = mulberry32(options.seed ?? 1);
   const probe = make();
-  const player = findPlayer(probe);
+  // A plane is steered like any player, though solve can't fly it (and so can't check softlocks).
+  const searchable = findPlayer(probe);
+  const player = searchable ?? probe.entities.find((e) => e.flight && e.body);
   if (!player) {
     if (probe.entities.some((e) => interactive(e) || e.gridMove?.player)) return fuzzByPointer(make, options);
-    throw new Error("fuzz needs a player: an entity with platformer, topdown or character, a gridMove player, or things the pointer clicks (clickable, ui buttons).");
+    if (probe.entities.some((e) => e.beat && e.beat.chartNotes.length > 0)) return fuzzByChart(make, options);
+    throw new Error("fuzz needs something to play: a player (platformer, topdown, character, flight or a vehicle), a gridMove player, things the pointer clicks (clickable, ui buttons), or a beat chart with notes.");
   }
   const playerId = player.id;
   const choices = options.choices ?? defaultChoices(player);
   const sets = choices.map((c) => new Set(c) as ReadonlySet<Action>);
   const hasGoal = probe.entities.some((e) => e.goal);
-  let checkSoftlocks = (options.softlocks ?? hasGoal) && probe.canSave;
+  let checkSoftlocks = (options.softlocks ?? hasGoal) && probe.canSave && !!searchable;
   let winnable: boolean | undefined;
   const work = options.work ?? Infinity;
   let spent = 0;
@@ -102,15 +128,18 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
   const allow = (budget: number) => Math.max(0, Math.min(budget, work - spent));
   if (checkSoftlocks) {
     // A softlock is a place the game can't be won from: that only means something if it can be won at all.
-    const start = solve(make, { quick: true, budget: allow((options.checkBudget ?? 60_000) * 5), deadline: options.deadline });
+    const start = solve(make, { quick: true, budget: allow(options.startBudget ?? (options.checkBudget ?? 60_000) * 5), deadline: options.startDeadline ?? options.deadline });
     spent += start.explored;
     winnable = start.solved ? true : start.exhausted ? false : undefined;
     checkSoftlocks = start.solved;
   }
   const quantum = probe.dimensions === 3 ? 1 : 16;
 
-  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], ...(winnable !== undefined ? { winnable } : {}), outOfTime: false, outOfWork: false, work: 0 };
+  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], deathLoops: [], hasGoal, ...(winnable !== undefined ? { winnable } : {}), outOfTime: false, outOfWork: false, work: 0 };
   const waves = probe.waveDefs.map((_, i) => ({ wave: i + 1, reached: 0, cleared: 0 }));
+  const causeOf = causeNames(probe);
+  /** Death loops found, by cause and place, so one trap is reported once. */
+  const loops = new Set<string>();
   const seen = new Set<string>();
   const checked = new Set<string>();
   /** Every place inside a softlock found so far, so one trap is reported once. */
@@ -133,6 +162,8 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
     const world = make();
     const path: [number, number][] = [];
     let eventsSeen = 0;
+    /** This session's deaths in a row at one place, each soon after the last. */
+    let streak: { frame: number; x: number; y: number; z?: number; cause: string; count: number } | undefined;
     try {
       while (world.frame < maxFrames && !world.over && spent < work && !options.deadline?.()) {
         // Hold one choice for 0.05 to 0.5 s, like someone mashing keys.
@@ -150,11 +181,21 @@ export function fuzz(make: () => World, options: FuzzOptions = {}): FuzzResult {
           if (event.type === "wave") waves[event.wave - 1]!.reached++;
           if (event.type === "waveclear") waves[event.wave - 1]!.cleared++;
           if (event.type !== "die") continue;
+          const cause = causeOf(event.cause);
           const at = { x: snap(event.x, quantum), y: snap(event.y, quantum), ...(world.dimensions === 3 ? { z: snap(event.z ?? 0, quantum) } : {}) };
-          const byPlace = deaths.get(event.cause) ?? new Map();
+          const byPlace = deaths.get(cause) ?? new Map();
           const key = `${at.x},${at.y},${at.z ?? ""}`;
           byPlace.set(key, { ...at, count: (byPlace.get(key)?.count ?? 0) + 1 });
-          deaths.set(event.cause, byPlace);
+          deaths.set(cause, byPlace);
+          const frame = Math.round(event.time * FPS);
+          const near = streak && frame - streak.frame <= LOOP_GAP && Math.abs(event.x - streak.x) <= 2 * quantum && Math.abs(event.y - streak.y) <= 2 * quantum && Math.abs((event.z ?? 0) - (streak.z ?? 0)) <= 2 * quantum;
+          streak = near ? { ...streak!, frame, count: streak!.count + 1 } : { frame, x: event.x, y: event.y, ...(event.z !== undefined ? { z: event.z } : {}), cause, count: 1 };
+          const loopKey = `${cause}|${key}`;
+          if (streak.count === LOOP_DEATHS && !loops.has(loopKey)) {
+            loops.add(loopKey);
+            const p = world.get(playerId) ?? player;
+            result.deathLoops.push({ ...finding(world, p, path, choices), x: Math.round(event.x * 100) / 100, y: Math.round(event.y * 100) / 100, cause, deaths: streak.count });
+          }
         }
         if (world.won) result.wins++;
         const p = world.get(playerId);
@@ -200,9 +241,10 @@ function fuzzByPointer(make: () => World, options: FuzzOptions): FuzzResult {
   const maxFrames = Math.round((options.seconds ?? 60) * FPS);
   const random = mulberry32(options.seed ?? 1);
   const work = options.work ?? Infinity;
-  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], outOfTime: false, outOfWork: false, work: 0 };
-  const stats = { clicks: 0, drags: 0, moves: 0, deadEnds: 0 } as NonNullable<FuzzResult["pointer"]>;
   const probe = make();
+  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], deathLoops: [], hasGoal: probe.entities.some((e) => e.goal), outOfTime: false, outOfWork: false, work: 0 };
+  const stats = { clicks: 0, drags: 0, moves: 0, deadEnds: 0, events: {} } as NonNullable<FuzzResult["pointer"]>;
+  const waves = probe.waveDefs.map((_, i) => ({ wave: i + 1, reached: 0, cleared: 0 }));
   const puzzle = gridPuzzle(probe.entities, probe.gridDef, probe.turns).puzzle;
   const start = puzzle ? solveGridPuzzle(puzzle, { budget: 200_000, deadline: options.deadline }) : undefined;
   const solvable = start?.solved ?? false;
@@ -237,6 +279,16 @@ function fuzzByPointer(make: () => World, options: FuzzOptions): FuzzResult {
         stats.clicks++;
         return `click:${placeOf(pick(targets))}, wait:3f`;
       });
+      // Strategy games select by drawing a box round units: drag across one, from corner to corner.
+      const selectable = targets.filter((e) => e.clickable?.select && !e.ui);
+      if (selectable.length > 0) {
+        options.push(() => {
+          stats.drags++;
+          const e = pick(selectable);
+          const reach = 30 + random() * 90;
+          return `drag:${r(e.transform.x - reach)},${r(e.transform.y - reach)}>${r(e.transform.x + reach)},${r(e.transform.y + reach)}:0.2s, wait:2f`;
+        });
+      }
       const draggable = targets.filter((e) => e.clickable?.drag && !e.ui);
       if (draggable.length > 0) {
         options.push(() => {
@@ -284,10 +336,18 @@ function fuzzByPointer(make: () => World, options: FuzzOptions): FuzzResult {
         const segment = next(world);
         played.push(segment);
         const script = InputScript.parse(segment);
+        const before = world.events.length;
         for (let f = 0; f < script.totalFrames && !world.over; f++) {
           world.step(script.at(f));
           result.frames++;
           result.work++;
+        }
+        // What random clicking did: built, selected, dealt, ordered.
+        for (const event of world.events.slice(before)) {
+          const name = event.type === "custom" ? event.name : event.type;
+          stats.events[name] = (stats.events[name] ?? 0) + 1;
+          if (event.type === "wave") waves[event.wave - 1]!.reached++;
+          if (event.type === "waveclear") waves[event.wave - 1]!.cleared++;
         }
         if (world.won) result.wins++;
         const key = keyOf(world);
@@ -313,8 +373,84 @@ function fuzzByPointer(make: () => World, options: FuzzOptions): FuzzResult {
   }
   result.cells = seen.size;
   if (start && (start.solved || start.exhausted)) result.winnable = start.solved;
+  if (waves.length > 0) result.waves = waves;
   result.pointer = stats;
   return result;
+}
+
+/**
+ * Random play for a rhythm game: mash the chart's lanes (one, two at once, or none) for a moment
+ * at a time, and see how much of the chart that hits. If mashing clears it, the chart is too easy.
+ */
+function fuzzByChart(make: () => World, options: FuzzOptions): FuzzResult {
+  const sessions = options.sessions ?? 200;
+  const maxFrames = Math.round((options.seconds ?? 60) * FPS);
+  const random = mulberry32(options.seed ?? 1);
+  const work = options.work ?? Infinity;
+  const probe = make();
+  const chart = probe.entities.find((e) => e.beat && e.beat.chartNotes.length > 0)!.beat!;
+  const lanes = [...new Set(chart.chartNotes.map((n) => n.lane))];
+  const choices: Action[][] = [[], ...lanes.map((l) => [l]), ...lanes.flatMap((a, i) => lanes.slice(i + 1).map((b) => [a, b]))];
+  const sets = choices.map((c) => new Set(c) as ReadonlySet<Action>);
+  const result: FuzzResult = { sessions: 0, frames: 0, wins: 0, cells: 0, crashes: [], softlocks: [], deaths: [], deathLoops: [], hasGoal: false, outOfTime: false, outOfWork: false, work: 0 };
+  const crashes = new Set<string>();
+  let hitSum = 0;
+  let best = 0;
+  for (let s = 0; s < sessions; s++) {
+    if (options.deadline?.()) {
+      result.outOfTime = true;
+      break;
+    }
+    if (result.work >= work) {
+      result.outOfWork = true;
+      break;
+    }
+    result.sessions++;
+    const world = make();
+    const path: [number, number][] = [];
+    try {
+      while (world.frame < maxFrames && !world.over && result.work < work) {
+        const choice = Math.floor(random() * sets.length);
+        // A tap or a short hold: mashing, not playing.
+        const hold = 1 + Math.floor(random() * 8);
+        extend(path, choice, hold);
+        for (let f = 0; f < hold && !world.over; f++) {
+          world.step(sets[choice]!);
+          result.frames++;
+          result.work++;
+        }
+        const b = world.entities.find((e) => e.beat)?.beat;
+        if (b?.ended) break;
+      }
+    } catch (err) {
+      if (!(err instanceof ScriptError)) throw err;
+      const cause = err.cause instanceof Error ? err.cause.message : err.message.replace(/frame \d+/, "");
+      if (!crashes.has(cause)) {
+        crashes.add(cause);
+        result.crashes.push({ inputs: path.map(([c, n]) => `${choices[c]!.length > 0 ? choices[c]!.join("+") : "wait"}:${n}f`).join(", "), frame: world.frame, x: 0, y: 0, message: err.message });
+      }
+    }
+    if (world.won) result.wins++;
+    const tally = world.entities.find((e) => e.beat)?.beat?.tally;
+    const hit = tally && tally.total > 0 ? (tally.perfect + tally.good) / tally.total : 0;
+    hitSum += hit;
+    best = Math.max(best, hit);
+  }
+  result.chart = { notes: chart.chartNotes.length, lanes, hit: result.sessions > 0 ? Math.round((hitSum / result.sessions) * 1000) / 1000 : 0, best: Math.round(best * 1000) / 1000, wins: result.wins };
+  return result;
+}
+
+/**
+ * Names deaths by what caused them. Things that were in the scene keep their id; things spawned
+ * during play (ids like "wave2-wasp-304" or "wave2-spitter-141-404") are counted together.
+ */
+export function causeNames(probe: World): (cause: string) => string {
+  const ids = new Set(probe.entities.map((e) => e.id));
+  return (cause) => {
+    if (cause === "fall" || cause === "crash" || ids.has(cause)) return cause;
+    const base = cause.replace(/(-\d+)+$/, "");
+    return base === cause ? cause : `${base} (spawned)`;
+  };
 }
 
 /**

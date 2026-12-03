@@ -27,6 +27,11 @@
       "types": "./dist/index.d.ts",
       "ludra-dev": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./game": {
+      "types": "./dist/game.d.ts",
+      "ludra-dev": "./src/game.ts",
+      "default": "./dist/game.js"
     }
   },
   "files": [

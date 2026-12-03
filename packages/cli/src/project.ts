@@ -26,6 +26,11 @@ export interface ProjectConfig {
   entry: string;
   /** `pixelated`: the page shows the canvas at a whole multiple of its size, with hard pixels. */
   window: { width: number; height: number; pixelated: boolean };
+  /**
+   * Scenes only tests play (a drill, a fixture), as paths relative to the project: tests run in them,
+   * but review doesn't hold them to what a level must be (winnable, styled, scored).
+   */
+  testScenes: string[];
 }
 
 export interface Project {
@@ -54,7 +59,11 @@ export function loadProject(dir: string): Project {
     name: raw.name ?? "untitled",
     entry: raw.entry ?? "scenes/main.scene.json",
     window: { width: raw.window?.width ?? 960, height: raw.window?.height ?? 540, pixelated: raw.window?.pixelated === true },
+    testScenes: Array.isArray(raw.testScenes) ? raw.testScenes.filter((s): s is string => typeof s === "string").map((s) => s.replaceAll("\\", "/").replace(/^\.\//, "")) : [],
   };
+  if (raw.testScenes !== undefined && !Array.isArray(raw.testScenes)) {
+    throw new CliError(`ludra.json: "testScenes" must be a list of scene paths, e.g. ["scenes/drill.scene.json"].`);
+  }
   const entryPath = join(root, config.entry);
   return { dir: root, config, entryPath, entryLabel: relative(root, entryPath).replaceAll("\\", "/") };
 }

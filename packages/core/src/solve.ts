@@ -1,7 +1,8 @@
 import { racePlayer, solveRace } from "./race.ts";
 import { FPS } from "./time.ts";
 import { gridInputs, gridPuzzle, solveGridPuzzle, type GridPuzzle } from "./grid.ts";
-import { InputScript } from "./input.ts";
+import { InputScript, lookOf, pointerOf, withInput } from "./input.ts";
+import { interactive } from "./ui.ts";
 import type { Action } from "./types.ts";
 import type { Entity, World, WorldSave } from "./world.ts";
 
@@ -55,6 +56,8 @@ export interface TimingWindow {
   late: number;
   /** early + late + 1, in frames. 6 (0.1 s) or fewer is tight for a person. */
   width: number;
+  /** When a press a frame late (or early) fails: what went wrong, e.g. "the player died at 12.30s". */
+  why?: string;
 }
 
 export interface SolveResult {
@@ -69,7 +72,14 @@ export interface SolveResult {
   explored: number;
   cells: number;
   /** How the search went back in time: "save" (World.save) or "replay" (from frame 0); "grid": an exact breadth-first search over a grid puzzle's cells. */
-  method: "save" | "replay" | "grid";
+  method: "save" | "replay" | "grid" | "chart";
+  /**
+   * What the search can't do in this game, so more time won't help: "this game aims with the
+   * pointer, and solve only presses keys". Set before the search, whatever it finds.
+   */
+  limits?: string;
+  /** A rhythm chart played note by note: how many notes the inputs press. */
+  chart?: { notes: number };
   /**
    * Grid puzzles (gridMove): what the exact search proved. `moves` is the shortest solution's length;
    * `states` every arrangement reached; `deadEnds` how many of those can't be solved any more, and
@@ -130,7 +140,7 @@ export function solve(make: () => World, options: SolveOptions = {}): SolveResul
     if (answer.result) return answer.result;
     why = answer.why;
   }
-  if (!findPlayer(world)) throw new Error(`solve: the exact grid search can't take this scene (${why}), and the frame search needs a platformer, topdown or character player.`);
+  if (!findPlayer(world)) throw new Error(cannotPlay(world, why));
   return { ...solveFrames(make, options), grid: { why } };
 }
 
@@ -160,7 +170,11 @@ function solveFrames(make: () => World, options: SolveOptions): SolveResult {
   }
   const method = world.canSave ? "save" : "replay";
   const player = findPlayer(world);
-  if (!player) throw new Error("solve needs a player: an entity with platformer, topdown or character.");
+  if (!player) {
+    // A rhythm chart is its own route: press each note on its beat.
+    if (!options.choices && world.entities.some((e) => e.beat && e.beat.chartNotes.length > 0)) return solveChart(make, options);
+    throw new Error(cannotPlay(world));
+  }
   const playerId = player.id;
   const choices = options.choices ?? defaultChoices(player);
   const startDeaths = world.deaths;
@@ -352,7 +366,8 @@ function solveFrames(make: () => World, options: SolveOptions): SolveResult {
     if (sinceNew >= EXHAUSTED_AFTER) break;
   }
 
-  const result: SolveResult = { solved: !!win, exhausted: !win && sinceNew >= EXHAUSTED_AFTER, explored, cells: cells.size, method };
+  const limits = keyLimits(player);
+  const result: SolveResult = { solved: !!win, exhausted: !win && sinceNew >= EXHAUSTED_AFTER, explored, cells: cells.size, method, ...(limits ? { limits } : {}) };
   if (win) result.strategy = strategy;
   if (closest && Number.isFinite(closest.distance)) {
     goTo(closest);
@@ -521,6 +536,7 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
   const saves = new Map<number, WorldSave>();
   const landings: { frame: number; on: string | undefined; y: number }[] = [];
   const pickups: { frame: number; item: string }[] = [];
+  const progress: { frame: number; kind: string }[] = [];
   let wonAt = Infinity;
   for (let f = 0; f < limit && !base.over; f++) {
     if (canSave && f % 10 === 0) saves.set(f, base.save());
@@ -532,8 +548,10 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
         landings.push({ frame: base.frame, on: p.body?.standingOn?.id, y: p.transform.y });
       }
       if (event.type === "collect" && event.entity === playerId) pickups.push({ frame: base.frame, item: event.item });
+      const kind = progressKind(event, playerId);
+      if (kind) progress.push({ frame: base.frame, kind });
     }
-    if (isGoal(base)) wonAt = base.frame;
+    if (isGoal(base) && wonAt === Infinity) wonAt = base.frame;
   }
 
   /**
@@ -548,8 +566,11 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
     const items = pickups.filter((p) => p.frame > press.frame && p.frame <= landing.frame).map((p) => p.item);
     return { landing, items };
   };
+  /** The kinds of progress the run as it is made in these frames: what a press there was for. */
+  const madeBetween = (from: number, to: number) => new Set(progress.filter((p) => p.frame >= from && p.frame <= to).map((p) => p.kind));
 
-  const succeeds = (variant: readonly ReadonlySet<Action>[], from: number, press: { frame: number; end: number }, by: number): boolean => {
+  /** Undefined when the variant still works; otherwise why it doesn't. */
+  const succeeds = (variant: readonly ReadonlySet<Action>[], from: number, press: { frame: number; end: number }, by: number): string | undefined => {
     const goal = outcome(press);
     let world: World;
     let start = 0;
@@ -561,13 +582,23 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
       world = make();
     }
     const deaths = world.deaths;
-    const until = goal ? goal.landing.frame + FPS : limit;
+    // A press that doesn't jump onto something (a shot, a swing, a talk) is judged by what follows it
+    // for a moment: a person reacts to what they see, so a replay that drifts later proves nothing.
+    const horizon = Math.max(press.frame, press.frame + by) + REACTION;
+    const wantedKinds = goal ? undefined : madeBetween(Math.min(press.frame, press.frame + by), horizon);
+    const until = goal ? goal.landing.frame + FPS : Math.min(limit, horizon + 1);
     const wanted = new Set(goal?.items);
+    const madeKinds = new Set<string>();
     for (let f = start; f < until; f++) {
       const seen = world.events.length;
       world.step(variant[f] ?? NOTHING);
-      if (isGoal(world)) return true;
-      if (world.lost || (!allowDeaths && world.deaths > Math.max(deaths, startDeaths))) return false;
+      if (isGoal(world)) return undefined;
+      if (world.lost) return `the game was lost at ${seconds(world.frame)}`;
+      if (!allowDeaths && world.deaths > Math.max(deaths, startDeaths)) return `the player died at ${seconds(world.frame)}`;
+      for (const event of world.events.slice(seen)) {
+        const kind = progressKind(event, playerId);
+        if (kind && world.frame >= Math.min(press.frame, press.frame + by)) madeKinds.add(kind);
+      }
       if (!goal || world.frame <= press.frame + by + 1) continue;
       for (const event of world.events.slice(seen)) {
         if (event.type === "collect" && event.entity === playerId) wanted.delete(event.item);
@@ -576,32 +607,82 @@ export function measureWindows(make: () => World, frames: readonly ReadonlySet<A
           // The same thing, or (when either stood on an edge the ground probe missed) the same height.
           const on = p.body?.standingOn?.id;
           const same = on !== undefined && goal.landing.on !== undefined ? on === goal.landing.on : Math.abs(p.transform.y - goal.landing.y) < (p.body?.height ?? 0) / 4;
-          return wanted.size === 0 && same;
+          if (wanted.size > 0) return `it missed ${[...wanted].join(", ")} on the way`;
+          return same ? undefined : `it landed somewhere else at ${seconds(world.frame)}`;
         }
       }
     }
-    return false;
+    if (goal) return "it never landed where the route did";
+    if (!wantedKinds) return "it didn't reach the goal";
+    // Reached the end of the moment alive: it worked if it did what the press was there to do.
+    const missed = [...wantedKinds].filter((k) => !madeKinds.has(k));
+    return missed.length > 0 ? `no ${missed.join(", ")} followed it` : undefined;
   };
 
   // Presses after the win changed nothing (and have no save to start from).
   return presses.filter((press) => press.frame < wonAt).map((press) => {
     const { frame, action, end } = press;
-    // This press moved by `by` frames; every other press stays where it was.
+    // This press moved by `by` frames; every other press stays where it was. The pointer and the look
+    // stay on every frame: moving a press doesn't move the aim.
     const shifted = (by: number) => {
       const variant = frames.map((set, f) => {
-        const copy = new Set(set);
+        const copy = withInput(set, { pointer: pointerOf(set), look: lookOf(set) }) as Set<Action>;
         if (f >= frame && f < end) copy.delete(action);
         return copy;
       });
-      for (let f = frame + by; f < end + by; f++) if (f >= 0) (variant[f] ??= new Set()).add(action);
+      for (let f = frame + by; f < end + by; f++) if (f >= 0) ((variant[f] as Set<Action> | undefined) ?? (variant[f] = new Set())).add(action);
       return variant;
     };
-    let early = 0;
-    while (early < WINDOW_REACH && frame - early - 1 >= 0 && succeeds(shifted(-(early + 1)), frame - early - 1, press, -(early + 1))) early++;
+    let why: string | undefined;
+    // A press on the very first frame can't be earlier: holding it before the start is the same press.
+    let early = frame === 0 ? WINDOW_REACH : 0;
+    while (early < WINDOW_REACH && frame - early - 1 >= 0) {
+      const failed = succeeds(shifted(-(early + 1)), frame - early - 1, press, -(early + 1));
+      if (failed) {
+        if (early === 0) why = `pressed 1 frame early, ${failed}`;
+        break;
+      }
+      early++;
+    }
     let late = 0;
-    while (late < WINDOW_REACH && succeeds(shifted(late + 1), frame, press, late + 1)) late++;
-    return { frame, action, early, late, width: early + late + 1 };
+    while (late < WINDOW_REACH) {
+      const failed = succeeds(shifted(late + 1), frame, press, late + 1);
+      if (failed) {
+        if (late === 0) why = `pressed 1 frame late, ${failed}`;
+        break;
+      }
+      late++;
+    }
+    const width = early + late + 1;
+    return { frame, action, early, late, width, ...(why && width <= 6 ? { why } : {}) };
   });
+}
+
+/** Frames after a press (a shot, a swing) in which it has to do what it did in the route: 1.5 s. */
+const REACTION = 90;
+
+/** Progress a press can be for: something picked up, talked to, opened, beaten, cleared. */
+function progressKind(event: World["events"][number], playerId: string | undefined): string | undefined {
+  switch (event.type) {
+    case "collect":
+    case "pickup":
+    case "talk":
+    case "unlock":
+    case "checkpoint":
+    case "waveclear":
+    case "lap":
+      return event.type;
+    case "dead":
+      return event.entity === playerId ? undefined : "kill";
+    case "custom":
+      return event.name;
+    default:
+      return undefined;
+  }
+}
+
+function seconds(frame: number): string {
+  return `${(frame / FPS).toFixed(2)}s`;
 }
 
 const NOTHING: ReadonlySet<Action> = new Set();
@@ -631,6 +712,71 @@ function solveOnGrid(make: () => World, puzzle: GridPuzzle, options: SolveOption
   return { result: { solved: true, inputs, frame: world.frame, exhausted: found.exhausted, explored: found.states, cells: found.states, method: "grid", grid, windows: [] } };
 }
 
+/** What to do instead, for every kind of game solve can't search. */
+const INSTEAD =
+  'Prove a win with an autopilot instead: a small Node script that plays the scene (openGame from "@ludra/cli/game" loads it, scripts and physics included, and makes Worlds), decides the inputs as it goes and prints them, pasted into a test that asserts "won == true" (see "Finding winning inputs" in the make-games skill). `ludra fuzz` still plays it at random, and `ludra play --json` shows the state to plan from.';
+
+/** Why solve can't search this scene, by the kind of game it is, and what to do instead. */
+export function cannotPlay(world: World, gridWhy?: string): string {
+  const es = world.entities;
+  if (es.some((e) => e.flight && e.body)) return `solve can't fly a plane yet (flight): its search steers walkers, characters and cars. ${INSTEAD}`;
+  if (es.some((e) => e.gridMove?.player) && gridWhy) {
+    const turns = /on their own|turns/.test(gridWhy);
+    return `solve can't search this grid game: ${gridWhy}.${turns ? " A turn-based game whose monsters move (ai or turns) needs a plan that reacts to them, or a route computed by the game's own rules." : ""} ${INSTEAD}`;
+  }
+  if (es.some((e) => interactive(e))) return `solve can't play a game played with the pointer yet (clicks and drags: cards, match-3, tower defense, strategy, point-and-click): it presses keys. ${INSTEAD}`;
+  return `solve needs something to steer: an entity with platformer, topdown, character, a vehicle, a gridMove player, or a beat chart. ${INSTEAD}`;
+}
+
+/** What a player that aims with the pointer or the mouse look can't do in a key-only search. */
+function keyLimits(player: Entity): string | undefined {
+  if (player.shooter?.aim === "pointer") return "this game aims with the pointer, and solve only presses keys, so it can't aim: more time won't help. Write an autopilot that moves the pointer (see the skill's \"Finding winning inputs\"), or try --goal for a part that needs no aiming";
+  if (player.character?.look === "pointer") return "this player turns with the mouse (look: pointer), and solve only presses keys: it can't turn. Use \"look\": \"stick\" while searching, or an autopilot that writes look: inputs";
+  return undefined;
+}
+
+/**
+ * A rhythm chart, solved: each note pressed on its own frame, notes on the same frame together.
+ * The proof is the same as any route's: played from the start, the chart must be cleared (or the goal met).
+ */
+function solveChart(make: () => World, options: SolveOptions): SolveResult {
+  const isGoal = options.goal ?? ((w: World) => w.won);
+  const world = make();
+  const chart = world.entities.find((e) => e.beat && e.beat.chartNotes.length > 0)!.beat!;
+  // A note's time is judged against the world's time after the step that presses it.
+  const tries = [0, -1, 1];
+  for (const shift of tries) {
+    const byFrame = new Map<number, Set<Action>>();
+    for (const n of chart.chartNotes) {
+      const frame = Math.max(0, Math.round(n.time * FPS) - 1 + shift);
+      const set = byFrame.get(frame) ?? new Set<Action>();
+      set.add(n.lane);
+      byFrame.set(frame, set);
+    }
+    const parts: string[] = [];
+    let at = 0;
+    for (const frame of [...byFrame.keys()].sort((a, b) => a - b)) {
+      if (frame > at) parts.push(`wait:${frame - at}f`);
+      parts.push(`${[...byFrame.get(frame)!].join("+")}:1f`);
+      at = frame + 1;
+    }
+    const inputs = parts.join(", ");
+    const proof = make();
+    const script = InputScript.parse(inputs);
+    const last = Math.round((chart.chartNotes[chart.chartNotes.length - 1]!.time + 3) * FPS);
+    let explored = 0;
+    for (let f = 0; f < last && !proof.over && !isGoal(proof); f++) {
+      proof.step(script.at(f));
+      explored++;
+    }
+    const tally = proof.entities.find((e) => e.beat)?.beat?.tally;
+    if (isGoal(proof) && tally && tally.miss === 0) {
+      return { solved: true, inputs, frame: proof.frame, exhausted: false, explored, cells: 0, method: "chart", windows: [], chart: { notes: chart.chartNotes.length } };
+    }
+  }
+  return { solved: false, exhausted: false, explored: 0, cells: 0, method: "chart", chart: { notes: chart.chartNotes.length }, limits: "pressing every note on its beat didn't clear the chart: does the chart's \"clear\" ask for more than every note, or does a script decide the win?" };
+}
+
 export function findPlayer(world: World): Entity | undefined {
   return world.entities.find((e) => e.platformer || e.character || (e.topdown && e.body?.type !== "static") || (e.vehicle && !e.driver && e.body));
 }
@@ -646,6 +792,8 @@ export function defaultChoices(player: Entity): Action[][] {
   }
   const moves: Action[][] = [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"]];
   if (player.character) return [...moves, ...moves.map((m) => [...m, "jump" as Action]), ...(trigger ? moves.map((m) => [...m, trigger]) : [])];
+  // A plane: pitch and bank, with the throttle (jump) open or eased.
+  if (player.flight) return [[], ["up"], ["down"], ["left"], ["right"], ["up", "left"], ["up", "right"], ["down", "left"], ["down", "right"], ["jump"], ["jump", "left"], ["jump", "right"], ["jump", "up"], ["action"]];
   if (player.vehicle) return [[], ["up"], ["up", "left"], ["up", "right"], ["down"], ["down", "left"], ["down", "right"], ["up", "action", "left"], ["up", "action", "right"], ["up", "jump"]];
   if (trigger) return [...moves, ...moves.slice(1).map((m) => [...m, trigger]), [trigger]];
   return [...moves, ["action"]];

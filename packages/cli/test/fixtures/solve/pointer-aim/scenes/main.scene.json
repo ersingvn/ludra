@@ -1,0 +1,31 @@
+{
+  "name": "Pointer Aim",
+  "world": { "width": 480, "height": 640, "gravity": 0, "background": "#0b0f24" },
+  "prefabs": {
+    "bolt": {
+      "components": {
+        "body": { "type": "kinematic", "width": 4, "height": 4, "sensor": true },
+        "projectile": { "speed": 600, "life": 1.5 },
+        "damage": { "amount": 1, "to": ["enemy"] }
+      }
+    },
+    "post": {
+      "components": {
+        "body": { "type": "kinematic", "width": 30, "height": 30, "sensor": true },
+        "health": { "max": 12, "team": "enemy" }
+      }
+    }
+  },
+  "waves": [{ "name": "Post", "spawn": [{ "prefab": "post", "x": 60, "y": 120 }], "win": true }],
+  "entities": [
+    {
+      "id": "ship",
+      "components": {
+        "transform": { "x": 400, "y": 560 },
+        "body": { "type": "kinematic", "width": 22, "height": 22 },
+        "topdown": { "speed": 240 },
+        "shooter": { "projectile": "bolt", "rate": 6, "aim": "pointer" }
+      }
+    }
+  ]
+}

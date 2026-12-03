@@ -6,7 +6,6 @@ import {
   renderAscii,
   ScriptError,
   secondsToFrames,
-  simulate,
   World,
   type EntitySnapshot,
   type GameEvent,
@@ -16,7 +15,7 @@ import { join, relative, resolve } from "node:path";
 import { fixed, pad, padStart, paint } from "../format.ts";
 import type { CameraView } from "@ludra/core/browser";
 import { captureScreenshots, sheetLayout } from "../headless.ts";
-import { CliError, loadProject, requireGame, type Project } from "../project.ts";
+import { CliError, listScenes, loadProject, requireGame, type Project } from "../project.ts";
 
 export interface PlayOptions {
   scene?: string;
@@ -30,13 +29,23 @@ export interface PlayOptions {
   sheet?: string;
   /** Where the --sheet starts. */
   from?: string;
-  /** What the run starts with from the scene before: a recorded take's. Not a flag. */
-  carry?: { score?: number; deaths?: number; lives?: number };
+  /**
+   * What the run starts with from the scene before: `--carry '{"items":{"oil":1}}'` (JSON: score,
+   * deaths, lives, items, flags), or a recorded take's.
+   */
+  carry?: string | Carry;
+  /** `--events dead,win`: list only these events (built-in types or custom names), every one of them. */
+  events?: string;
   camera?: string;
   debug?: boolean;
   out?: string;
   json?: boolean;
 }
+
+type Carry = { score?: number; deaths?: number; lives?: number; items?: Record<string, number>; flags?: Record<string, number | string | boolean> };
+
+/** Scenes followed through world.goto in one run, so a run can't loop between two forever. */
+const MAX_SCENES = 20;
 
 interface Row {
   time: number;
@@ -53,13 +62,15 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
   const frames = secondsToFrames(options.duration ? parse(() => parseDuration(options.duration!)) : defaultDuration(script));
   const every = Math.max(1, secondsToFrames(parse(() => parseDuration(options.every ?? "0.25s"))));
 
-  const world = scriptErrors(() => new World(scene, { scripts, carry: options.carry }));
+  const carry = typeof options.carry === "string" ? parseCarry(options.carry) : options.carry;
+  const firstLabel = (options.scene ?? project.entryLabel).replaceAll("\\", "/").replace(/^\.\//, "");
+  let world = scriptErrors(() => new World(scene, { scripts, carry }));
   const camera = options.camera === undefined ? undefined : parseCamera(options.camera, world);
   if (camera && scene.world?.dimensions !== 3) throw new CliError("--camera only works on 3D scenes. A 2D scene's screenshots already show what its camera sees; use --debug to see colliders.");
   if (camera && !options.screenshot && !options.sheet) throw new CliError("--camera changes how frames are drawn, so it needs --screenshot or --sheet.");
   const watch = options.watch
     ? options.watch.split(",").map((id) => id.trim()).filter(Boolean)
-    : world.entities.filter((e) => e.platformer || e.topdown || (e.vehicle && !e.driver)).map((e) => e.id);
+    : world.entities.filter((e) => e.platformer || e.topdown || e.character || e.flight || (e.vehicle && !e.driver)).map((e) => e.id);
   for (const id of watch) {
     if (!world.get(id)) {
       throw new CliError(`--watch: no entity "${id}". Entities: ${world.entities.map((e) => e.id).join(", ")}.`);
@@ -67,23 +78,57 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
   }
 
   const rows: Row[] = [];
-  scriptErrors(() =>
-    simulate(world, script, frames, (w) => {
-      if (w.frame % every !== 0 && w.frame !== frames) return;
-      const snapshot = w.snapshot();
-      const input = w.frame === 0 ? [] : [...script.at(w.frame - 1)];
-      rows.push({ time: w.time, input, entities: Object.fromEntries(watch.map((id) => [id, snapshot.entities[id] ?? null])) });
-    }),
-  );
+  // The run, followed through world.goto into the next scene as the browser does, carrying score,
+  // lives, items and flags. Frames and times count from the start of the run.
+  const scenes: { scene: string; from: number }[] = [{ scene: firstLabel, from: 0 }];
+  let stopped: string | undefined;
+  let offset = 0;
+  const events: GameEvent[] = [];
+  let eventsSeen = 0;
+  const sample = (frame: number) => {
+    if (frame % every !== 0 && frame !== frames) return;
+    const snapshot = world.snapshot();
+    const input = frame === 0 ? [] : [...script.at(frame - 1)];
+    rows.push({ time: frame / 60, input, entities: Object.fromEntries(watch.map((id) => [id, snapshot.entities[id] ?? null])) });
+  };
+  const collect = () => {
+    for (; eventsSeen < world.events.length; eventsSeen++) {
+      const event = world.events[eventsSeen]!;
+      events.push(offset === 0 ? event : { ...event, time: event.time + offset / 60 });
+    }
+  };
+  sample(0);
+  for (let frame = 0; frame < frames; frame++) {
+    scriptErrors(() => world.step(script.at(frame)));
+    collect();
+    sample(frame + 1);
+    if (world.exit === undefined || stopped || frame + 1 >= frames) continue;
+    const next = world.exit.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (!listScenes(project).includes(next)) {
+      stopped = `world.goto to ${next}, which isn't a scene of this game`;
+      continue;
+    }
+    if (scenes.length >= MAX_SCENES) {
+      stopped = `${MAX_SCENES} scenes in one run: is a scene sending the player straight back?`;
+      continue;
+    }
+    const nextGame = await requireGame(project, next);
+    const carried = carryOf(world);
+    world = scriptErrors(() => new World(nextGame.scene, { scripts: nextGame.scripts, carry: carried }));
+    offset = frame + 1;
+    eventsSeen = 0;
+    scenes.push({ scene: next, from: offset });
+    if (!options.watch) for (const e of world.entities) if ((e.platformer || e.topdown || e.character || e.flight || (e.vehicle && !e.driver)) && !watch.includes(e.id)) watch.push(e.id);
+  }
   const columns = Number(options.columns ?? 80);
   if (!Number.isInteger(columns) || columns < 10) throw new CliError(`--columns must be a whole number of at least 10, got "${options.columns}".`);
   const ascii = options.ascii ? renderAscii(world, { columns }) : undefined;
-  const { screenshots, sheet } = options.screenshot || options.sheet ? await takeScreenshots(project, options, frames, world.events, camera) : {};
+  const { screenshots, sheet } = options.screenshot || options.sheet ? await takeScreenshots(project, { ...options, carry }, frames, events, camera) : {};
 
   if (options.json) {
     console.log(
       JSON.stringify(
-        { duration: frames / 60, frames, inputs: options.inputs ?? "", timeline: rows, events: world.events, final: world.snapshot(), ascii, screenshots, sheet },
+        { duration: frames / 60, frames, inputs: options.inputs ?? "", scenes: scenes.map((s) => ({ scene: s.scene, at: s.from / 60 })), ...(stopped ? { stopped } : {}), timeline: rows, events, final: world.snapshot(), ascii, screenshots, sheet },
         null,
         2,
       ),
@@ -96,7 +141,17 @@ export async function play(dir: string, options: PlayOptions): Promise<number> {
       paint("dim", `  inputs: ${options.inputs?.trim() || "none"}`),
   );
   if (watch.length > 0) printTimeline(rows, watch);
-  printEvents(world.events);
+  printEvents(events, options.events);
+  if (scenes.length > 1 || stopped) {
+    console.log(`
+${paint("bold", "Scenes")}`);
+    console.log(`  ${scenes[0]!.scene} at 0.00s`);
+    for (const s of scenes.slice(1)) console.log(`  → ${s.scene} at ${fixed(s.from / 60, 2)}s`);
+    if (stopped) console.log(paint("yellow", `  stopped: ${stopped}`));
+  }
+  if (scenes.length > 1 && (options.screenshot || options.sheet)) {
+    console.log(paint("dim", `  Screenshots show ${scenes[0]!.scene} only. To see ${scenes[1]!.scene}, play it with --scene ${scenes[1]!.scene} --carry '${JSON.stringify(carryOf(world))}'.`));
+  }
   printRace(world);
   const notes = world.snapshot().notes;
   if (notes) console.log(`\n${paint("bold", "Notes")} ${notes.perfect} perfect · ${notes.good} good · ${notes.miss} miss · ${notes.total - notes.perfect - notes.good - notes.miss} to come · best combo ${notes.maxCombo}`);
@@ -153,7 +208,7 @@ async function takeScreenshots(
   const captured = await captureScreenshots(project, {
     scene: options.scene,
     inputs: options.inputs ?? "",
-    carry: options.carry,
+    carry: typeof options.carry === "string" ? undefined : options.carry,
     frames,
     debug: options.debug,
     camera,
@@ -240,6 +295,10 @@ function eventsBetween(events: readonly GameEvent[], from: number, to: number): 
 
 function printTimeline(rows: Row[], watch: string[]): void {
   const idWidth = Math.max(6, ...watch.map((id) => id.length));
+  // 3D: the heading (turn around y), what a car or a first-person player steers by.
+  const heads = rows.some((row) => watch.some((id) => row.entities[id]?.z !== undefined));
+  /** The state last printed for each entity: printed again only when it changes. */
+  const stateShown = new Map<string, string>();
   // A rotation column only when something watched turns (rapier physics).
   const turns = rows.some((row) => watch.some((id) => row.entities[id]?.rotation !== undefined));
   // 3D worlds put z in every snapshot.
@@ -248,7 +307,7 @@ function printTimeline(rows: Row[], watch: string[]): void {
   console.log(
     paint(
       "dim",
-      `\n  ${pad("time", 7)} ${pad("input", 14)} ${pad("entity", idWidth)} ${padStart("x", 8)} ${padStart("y", 8)}${z("z")} ${padStart("vx", 8)} ${padStart("vy", 8)}${z("vz")}${turns ? ` ${padStart("rot°", 8)}` : ""}  grounded`,
+      `\n  ${pad("time", 7)} ${pad("input", 14)} ${pad("entity", idWidth)} ${padStart("x", 8)} ${padStart("y", 8)}${z("z")} ${padStart("vx", 8)} ${padStart("vy", 8)}${z("vz")}${turns ? ` ${padStart("rot°", 8)}` : ""}${heads ? ` ${padStart("yaw°", 8)}` : ""}  grounded`,
     ),
   );
   for (const row of rows) {
@@ -256,11 +315,15 @@ function printTimeline(rows: Row[], watch: string[]): void {
       const e = row.entities[id];
       const time = i === 0 ? pad(`${fixed(row.time, 2)}s`, 7) : " ".repeat(7);
       const input = i === 0 ? pad(row.input.join("+") || "-", 14) : " ".repeat(14);
-      const rotation = turns ? ` ${padStart(fixed(e?.rotation ?? 0), 8)}` : "";
+      const rotation = (turns ? ` ${padStart(fixed(e?.rotation ?? 0), 8)}` : "") + (heads ? ` ${padStart(fixed(e?.rotationY ?? 0), 8)}` : "");
+      const state = e?.state ? JSON.stringify(e.state) : undefined;
+      const changed = state !== undefined && state !== stateShown.get(id);
+      if (state !== undefined) stateShown.set(id, state);
+      const shownState = changed ? paint("dim", `  state ${state!.length > 100 ? `${state!.slice(0, 99)}…` : state}`) : "";
       const values = e
         ? `${padStart(fixed(e.x), 8)} ${padStart(fixed(e.y), 8)}${z(fixed(e.z ?? 0))} ${padStart(fixed(e.vx), 8)} ${padStart(fixed(e.vy), 8)}${z(fixed(e.vz ?? 0))}${rotation}  ${e.grounded ? "yes" : "no"}`
         : paint("dim", "(removed)");
-      console.log(`  ${time} ${input} ${pad(id, idWidth)} ${values}`);
+      console.log(`  ${time} ${input} ${pad(id, idWidth)} ${values}${shownState}`);
     });
   }
 }
@@ -268,15 +331,21 @@ function printTimeline(rows: Row[], watch: string[]): void {
 /** Events too frequent to list one by one (every gate, every beat): counted instead. */
 const COUNTED = new Set(["gate", "beat"]);
 
-function printEvents(all: readonly GameEvent[]): void {
-  const events = all.filter((e) => !COUNTED.has(e.type));
-  const counted = [...COUNTED].map((type) => [type, all.filter((e) => e.type === type).length] as const).filter(([, n]) => n > 0);
-  console.log(`\n${paint("bold", "Events")}${events.length === 0 ? paint("dim", " (none)") : ""}${counted.length > 0 ? paint("dim", `  (not listed: ${counted.map(([t, n]) => `${n} ${t}`).join(", ")}; --json has them)`) : ""}`);
-  for (const event of events.slice(0, MAX_EVENTS_SHOWN)) {
-    const name = event.type === "custom" ? event.name : event.type;
-    console.log(`  ${pad(`${fixed(event.time, 2)}s`, 7)} ${pad(name, 9)} ${describeEvent(event)}`);
+function printEvents(all: readonly GameEvent[], only?: string): void {
+  const nameOf = (e: GameEvent) => (e.type === "custom" ? e.name : e.type);
+  const wanted = only ? new Set(only.split(",").map((n) => n.trim()).filter(Boolean)) : undefined;
+  const events = wanted ? all.filter((e) => wanted.has(nameOf(e))) : all.filter((e) => !COUNTED.has(e.type));
+  const counted = wanted ? [] : [...COUNTED].map((type) => [type, all.filter((e) => e.type === type).length] as const).filter(([, n]) => n > 0);
+  const title = wanted ? `Events ${paint("dim", `(only ${[...wanted].join(", ")})`)}` : "Events";
+  console.log(`\n${paint("bold", title)}${events.length === 0 ? paint("dim", " (none)") : ""}${counted.length > 0 ? paint("dim", `  (not listed: ${counted.map(([t, n]) => `${n} ${t}`).join(", ")}; --events or --json has them)`) : ""}`);
+  const shown = wanted ? events : events.slice(0, MAX_EVENTS_SHOWN);
+  for (const event of shown) console.log(`  ${pad(`${fixed(event.time, 2)}s`, 7)} ${pad(nameOf(event), 9)} ${describeEvent(event)}`);
+  if (events.length > shown.length) {
+    const hidden = new Map<string, number>();
+    for (const e of events.slice(shown.length)) hidden.set(nameOf(e), (hidden.get(nameOf(e)) ?? 0) + 1);
+    const most = [...hidden].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => `${n} ×${c}`).join(", ");
+    console.log(paint("dim", `  … ${events.length - shown.length} more (use --events or --json for all; not shown: ${most})`));
   }
-  if (events.length > MAX_EVENTS_SHOWN) console.log(paint("dim", `  … ${events.length - MAX_EVENTS_SHOWN} more (use --json for all)`));
 }
 
 function describeEvent(event: GameEvent): string {
@@ -365,6 +434,29 @@ function printRace(world: World): void {
 function ordinal(n: number): string {
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
   return `${n}${suffix}`;
+}
+
+/** `--carry '{...}'`: what the scene before left the player with. */
+function parseCarry(text: string): Carry {
+  const example = `e.g. --carry '{"items":{"oil":1},"flags":{"lamp":true},"score":10,"lives":3}'`;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (err) {
+    throw new CliError(`--carry is not JSON: ${(err as Error).message}. ${example}`);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new CliError(`--carry must be a JSON object, ${example}`);
+  const allowed = new Set(["score", "deaths", "lives", "items", "flags"]);
+  const unknown = Object.keys(value).filter((k) => !allowed.has(k));
+  if (unknown.length > 0) throw new CliError(`--carry: ${unknown.join(", ")} can't be carried; only score, deaths, lives, items and flags. ${example}`);
+  return value as Carry;
+}
+
+/** What a scene passes on to the next: as the browser carries it. */
+function carryOf(world: World): Carry {
+  const carry: Carry = { score: world.score, deaths: world.deaths, items: { ...world.items }, flags: { ...world.flags } };
+  if (world.lives !== undefined) carry.lives = world.lives;
+  return carry;
 }
 
 /** Reports a failing script as a CLI error naming the file, entity, hook and frame. */

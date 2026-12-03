@@ -36,7 +36,7 @@ describe("solve", () => {
     const tight = await solveFixture("narrow-window");
     assert.equal(tight.solved, true);
     // Frames 84 to 89, and nothing else.
-    assert.deepEqual({ ...tight.windows![0]!, action: undefined }, { frame: 84, action: undefined, early: 0, late: 5, width: 6 });
+    assert.deepEqual({ ...tight.windows![0]!, action: undefined }, { frame: 84, action: undefined, early: 0, late: 5, width: 6, why: "pressed 1 frame early, the player died at 2.33s" });
   });
 
   test("says when a level can't be won, and how close the player got", async () => {
