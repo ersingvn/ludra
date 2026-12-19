@@ -534,14 +534,16 @@ describe("the inspector in a real browser", { skip: live || (!uiBuilt && "build 
         const before = readFileSync(SCENE, "utf8");
 
         // Enter writes the scene value: one line of the file changes.
+        await page.evaluate(`document.querySelector('#right [data-key="transform.x"]').dataset.stale = "1"`);
         await type("transform.x", "150");
         const end = Date.now() + 20_000;
         while (readFileSync(SCENE, "utf8") === before && Date.now() < end) await sleep(100);
         const after = readFileSync(SCENE, "utf8");
         assert.equal(after, before.replace('"x": 100', '"x": 150'));
 
-        // Esc puts the field back and writes nothing.
-        await until("the new value", `document.querySelector('#right [data-key="transform.x"]')?.value === "150"`);
+        // Esc puts the field back and writes nothing. Wait for the inspector to rebuild the field from the
+        // file first: until then the typed field still reverts to the value it was built with.
+        await until("the field rebuilt from the file", `(() => { const input = document.querySelector('#right [data-key="transform.x"]'); return !!input && !input.dataset.stale && input.value === "150"; })()`);
         await type("transform.x", "999", "Escape");
         assert.equal(await page.evaluate(`document.querySelector('#right [data-key="transform.x"]').value`), "150");
         await sleep(300);
