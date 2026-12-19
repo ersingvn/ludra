@@ -445,7 +445,7 @@ export default {
     }
 
     // Minimap, bottom left, every car as a dot in its color.
-    const pts = self.track!.points as readonly (readonly number[])[];
+    const pts = self.track!.points.map((p) => [p[0]!, p[1]!] as Point);
     {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
