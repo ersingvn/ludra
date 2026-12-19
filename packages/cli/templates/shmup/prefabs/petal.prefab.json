@@ -1,0 +1,9 @@
+{
+  "description": "The boss's pattern bullet: a bigger magenta orb with a white core.",
+  "components": {
+    "body": { "type": "kinematic", "width": 10, "height": 10, "sensor": true },
+    "projectile": { "speed": 130, "life": 7 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "script": { "src": "scripts/bullet.ts", "params": { "color": "#ff3d7f", "orb": 7 } }
+  }
+}

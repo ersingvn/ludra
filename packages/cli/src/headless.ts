@@ -47,7 +47,7 @@ export interface ScreenshotRequest {
   scene?: string;
   inputs: string;
   /** What the run starts with from the scene before. */
-  carry?: { score?: number; deaths?: number; lives?: number };
+  carry?: { score?: number; deaths?: number; lives?: number; items?: Record<string, number>; flags?: Record<string, number | string | boolean> };
   frames: number[];
   /** Also lay these frames out as one contact sheet, each with its label. */
   sheet?: SheetRequest;

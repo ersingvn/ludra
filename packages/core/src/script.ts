@@ -50,11 +50,71 @@ export interface ScriptEntity {
   readonly height: number;
   /** False once the entity has been destroyed or collected. */
   readonly exists: boolean;
+  /** Health left and full health, with a "health" component; undefined without one. world.damage and world.heal change it. */
+  readonly health: number | undefined;
+  readonly maxHealth: number | undefined;
+  /** Seconds left of a player's respawn grace (world.respawnGrace): enemies and hits leave it alone and the engine blinks its sprite. 0 otherwise. */
+  readonly grace: number;
+  /** Its health's team ("player", "enemy"...), or undefined without health: who is friend and who is foe. */
+  readonly team: string | undefined;
+  /**
+   * Its `gridMove`, or undefined. Read: col, row (its cell), player. Writable: kind (turn a gem into a special
+   * one), ai, attack, push, pushable, slide, solid, speed, every.
+   */
+  readonly gridMove:
+    | { kind: string; ai: "none" | "chase" | "flee" | "wander"; attack: number; push: boolean; pushable: boolean; slide: boolean; solid: boolean; speed: number; every: number; readonly col: number; readonly row: number; readonly player: boolean; readonly repeat: number }
+    | undefined;
+  /**
+   * Its `melee`, or undefined. Read: phase ("ready", "windup", "active", "recovery": telegraph a wind-up while
+   * phase is "windup") and timer (frames left in it). Writable: damage, reach, width, height, windup, active,
+   * recovery, knockback.
+   */
+  readonly melee:
+    | { damage: number; reach: number; width: number; height: number; windup: number; active: number; recovery: number; knockback: number; readonly phase: "ready" | "windup" | "active" | "recovery"; readonly timer: number; readonly trigger: string; readonly to: string[] }
+    | undefined;
+  /**
+   * Its `flight` (3D), or undefined. Read: now (forward speed this frame, m/s; a plane never goes below minSpeed:
+   * warn of a stall as now nears it), mode. Writable tuning: speed (cruise), minSpeed, maxSpeed, accel,
+   * pitchRate, rollRate, yawRate, invertY, crash.
+   */
+  readonly flight:
+    | { speed: number; minSpeed: number; maxSpeed: number; accel: number; pitchRate: number; rollRate: number; yawRate: number; invertY: boolean; crash: boolean; readonly now: number; readonly mode: "plane" | "ship" }
+    | undefined;
+  /** Its `clickable`, or undefined. Writable: enabled (ignore the pointer for now), drag, return, snap, select. */
+  readonly clickable: { drag: boolean; return: boolean; snap: number; select: boolean; enabled: boolean } | undefined;
   /**
    * Data kept between frames. Use JSON values only. Tests can read it as
    * `<id>.state.<key>`, for example `"door.state.open == true"`.
    */
   readonly state: Record<string, unknown>;
+  /** Its `card` (face, back, up, suit, rank writable: turn it over with self.card.up = true), or undefined. */
+  readonly card: { face: string; back: string; up: boolean; suit: string; rank: number; readonly pile: string; readonly order: number } | undefined;
+  /** Its `ui` element (text, value, enabled, visible, color, background, image, max writable), or undefined. */
+  readonly ui: { text: string; value: string; enabled: boolean; visible: boolean; color: string; background: string; image: string; max: number; readonly type: string } | undefined;
+  /**
+   * Its `shooter`, or undefined. Writable, for boss phases and power-ups: projectile (a prefab), rate, aim,
+   * trigger, target, range, offset, delay, damage, distance, hitscan, lead and pattern.count / spread / spin.
+   * Read-only: shots (fired so far) and cooldown (frames until the next).
+   */
+  readonly shooter:
+    | { projectile: string; rate: number; aim: string | number; trigger: "" | "action" | "jump" | "always"; target: string; range: number; offset: number; delay: number; damage: number; distance: number; hitscan: boolean; lead: "auto" | "always" | "never"; readonly pattern: { count: number; spread: number; spin: number }; readonly shots: number; readonly cooldown: number }
+    | undefined;
+  /**
+   * Its `vehicle`, or undefined. Read: speed (forward, px/s or m/s), steer, drifting, driftTime, boostLeft, offTrack.
+   * Writable tuning: maxSpeed, accel, brake, reverse, drag, turn, grip, drift, boostSpeed, boostTime, boostsLeft, offroad, autoGas.
+   */
+  readonly vehicle:
+    | { maxSpeed: number; accel: number; brake: number; reverse: number; drag: number; turn: number; grip: number; drift: number; boostSpeed: number; boostTime: number; boostsLeft: number; offroad: number; autoGas: boolean; readonly speed: number; readonly steer: number; readonly drifting: boolean; readonly driftTime: number; readonly boostLeft: number; readonly offTrack: boolean }
+    | undefined;
+  /**
+   * 3D: where a looking character (character.look not "none") or a plane looks, read-only: yaw (its
+   * rotation y), pitch (degrees, up positive), eye (the first-person camera's spot, where its shots
+   * start) and dir (a unit vector along the view). Cast an aimed ray with
+   * world.raycast(look.eye, { x: look.eye.x + look.dir.x * 50, ... }, { ignore: [self] }). undefined for anything else.
+   */
+  readonly look: { readonly yaw: number; readonly pitch: number; readonly eye: { readonly x: number; readonly y: number; readonly z: number }; readonly dir: { readonly x: number; readonly y: number; readonly z: number } } | undefined;
+  /** Its `track` (read-only copy): points in driving order, loop, laps, width, every, winPlace, countdown. world.race has the racers. */
+  readonly track: { readonly points: readonly (readonly number[])[]; readonly loop: boolean; readonly laps: number; readonly width: number; readonly every: number; readonly winPlace: number; readonly countdown: number } | undefined;
   has(component: string): boolean;
   /** True when this entity overlaps or touches the other one. */
   touches(other: ScriptEntity | string): boolean;
@@ -109,7 +169,36 @@ export interface ScriptWorld {
   /** Story state: flag name → number, string or boolean ("metSmith", "quest"). Read and write like an object. Carried to the next scene. */
   flags: Record<string, number | string | boolean>;
   /** The open conversation (`dialogue` component), or undefined: who, which line, its text, speaker and choices, the highlighted choice. */
+  /** The race on the scene's track (v1.0): laps, countdown and each racer's lap, place and best lap, best place first. undefined without a track. */
+  readonly race: import("./track.ts").RaceView | undefined;
+  /** The scene's beat clock (v1.0): bpm, beat (with its fraction), index, phase 0..1, onBeat, the chart's tally and upcoming notes. undefined without a "beat". */
+  readonly beat: import("./beat.ts").BeatView | undefined;
   readonly talking: { entity: string; line: number; choice: number; text: string; speaker: string; choices: string[] } | undefined;
+  /**
+   * The pointer (mouse, touch or pen): where it is in the world (`x`, `y`) and on the screen
+   * (`screenX`, `screenY`, canvas px), whether it's `down`, went down (`pressed`) or up (`released`)
+   * this frame, and the entity it's `over`. `present` is false until there has been a pointer.
+   * Input scripts move it: "click:200,120", "drag:100,100>300,100:0.5s".
+   */
+  readonly pointer: ScriptPointer;
+  /** What the player has selected (`clickable` with select: a click, or a box drawn round them), in order. */
+  readonly selected: ScriptEntity[];
+  /** Selects these (fires "select" when it changes); world.select([]) clears it. */
+  select(targets: ScriptEntity | string | (ScriptEntity | string)[]): void;
+  /**
+   * A pile of cards by name (`pile` entities lay them out; `card.pile` starts a card in one). A name
+   * nothing uses yet is an empty pile. Shuffles use the world's seed, so a game deals the same way
+   * every run: world.deck("draw").shuffle(); world.deck("draw").draw("hand", 5).
+   */
+  deck(name: string): ScriptPile;
+  /** The scene's grid (scene "grid", or gridMove things): cells, moves, match and fall helpers. Undefined without one. */
+  readonly grid: ScriptGrid | undefined;
+  /** Turns played so far (scene "turns"). */
+  readonly turn: number;
+  /** Takes back the last grid move (puzzles): every gridMove jumps back. Fires "undo". False when there's nothing to undo. */
+  undo(): boolean;
+  /** Ends the player's turn: every gridMove with ai takes its steps. Fires "turn". */
+  endTurn(): void;
   get(id: string): ScriptEntity | undefined;
   /** Every entity, or only those with the given component. */
   all(component?: string): ScriptEntity[];
@@ -147,8 +236,30 @@ export interface ScriptWorld {
     /** Moves on to the saved game, like goto: a game's own title screen calls it for Continue. False when there's none. */
     continue(): boolean;
   };
+  /**
+   * Takes health from an entity with "health", as a hit would: a "hit" event (from this script's entity),
+   * its invulnerable time, and "dead" at 0. False when nothing happened (no health, dead, or invulnerable).
+   */
+  damage(entity: ScriptEntity | string, amount: number, options?: { knockback?: number }): boolean;
+  /** Gives back health, up to its max (a potion, a heart pickup). */
+  heal(entity: ScriptEntity | string, amount: number): void;
+  /** How many living things with health a team has, e.g. world.alive("enemy"). */
+  alive(team: string): number;
+  /** The wave under way, from 1 (0 before the first, or without "waves"). */
+  readonly wave: number;
   /** A number in [0, 1). Seeded by `world.seed`, so runs stay deterministic. Never use Math.random. */
   random(): number;
+  /**
+   * Trigonometry (radians) that gives the same bits on every machine. Math.sin, Math.cos, Math.atan2
+   * and friends may round differently per platform, which breaks replays: game logic uses these.
+   */
+  readonly math: {
+    sin(x: number): number;
+    cos(x: number): number;
+    atan2(y: number, x: number): number;
+    atan(x: number): number;
+    asin(x: number): number;
+  };
   /**
    * The first body on the line from `from` to `to`: line of sight, lasers, "is there
    * ground ahead?". Sensors are skipped unless `sensors` is true.
@@ -181,6 +292,72 @@ export interface ScriptWorld {
   readonly physics: { readonly name: string; readonly raw: unknown };
 }
 
+/** A pile of cards, bottom first. Every change lays the cards out again and fires "deal" for each card moved. */
+export interface ScriptPile {
+  readonly name: string;
+  readonly size: number;
+  /** Bottom first. */
+  cards(): ScriptEntity[];
+  /** The top card, or undefined when empty. */
+  top(): ScriptEntity | undefined;
+  has(card: ScriptEntity | string): boolean;
+  shuffle(): void;
+  /** Moves the top `n` (default 1) cards onto pile `to`, one at a time; returns them, top first. */
+  draw(to: string, n?: number): ScriptEntity[];
+  /** Puts a card on this pile: on top, or at index `at` (0 = bottom). */
+  put(card: ScriptEntity | string, at?: number): void;
+  /** The pile any card is in. */
+  pileOf(card: ScriptEntity | string): string | undefined;
+}
+
+/** The scene grid as scripts see it. Cells are { col, row } from the top-left; a step is one cell. */
+export interface ScriptGrid {
+  readonly cell: number;
+  /** The top-left corner of cell (0, 0), in px (the scene grid's x and y). */
+  readonly x: number;
+  readonly y: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** Moves the player has made (undone ones taken off). */
+  readonly moves: number;
+  /** The cell an entity is in (a gridMove's own cell, else the one its centre is over). */
+  cellOf(entity: ScriptEntity | string): { col: number; row: number } | undefined;
+  /** The cell a point is in, e.g. world.grid.toCell(world.pointer.x, world.pointer.y). */
+  toCell(x: number, y: number): { col: number; row: number };
+  /** The px centre of a cell. */
+  center(col: number, row: number): { x: number; y: number };
+  /** The gridMove things in a cell. */
+  at(col: number, row: number): ScriptEntity[];
+  /** No wall and no solid gridMove there, and inside the grid. */
+  free(col: number, row: number): boolean;
+  /** A wall (a static solid body, tilemap tiles included) or outside the grid. */
+  wall(col: number, row: number): boolean;
+  /** One step, with the same rules as a key (push, slide, walls) and undoable. False when blocked. */
+  move(entity: ScriptEntity | string, dx: number, dy: number): boolean;
+  /** Puts a gridMove in a cell at once. */
+  place(entity: ScriptEntity | string, col: number, row: number): void;
+  /** Swaps two gridMove things' cells (match-3), gliding. */
+  swap(a: ScriptEntity | string, b: ScriptEntity | string): boolean;
+  /** Runs of `min` (default 3) or more of the same gridMove kind in a row or column; touching runs are one group. */
+  matches(min?: number): ScriptEntity[][];
+  /** Gravity per column: every non-player gridMove with a kind falls to the lowest free cell. Returns how many moved. */
+  fall(): number;
+  /** Rows whose every open cell holds a gridMove (falling blocks clear them), top to bottom. */
+  fullRows(): number[];
+}
+
+export interface ScriptPointer {
+  readonly x: number;
+  readonly y: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly down: boolean;
+  readonly pressed: boolean;
+  readonly released: boolean;
+  readonly over: ScriptEntity | undefined;
+  readonly present: boolean;
+}
+
 export interface ScriptInput {
   /** True while the action is held. */
   held(action: Action): boolean;
@@ -196,7 +373,17 @@ export interface ScriptContext {
   params: Record<string, unknown>;
   /** Seconds per frame (1/60). */
   dt: number;
+  /**
+   * What happened since this entity's last update, oldest first: every game event (bump, hit, dead,
+   * command, select, click, custom ones...) with its details in `data`. Filter it yourself:
+   * `for (const e of ctx.events) if (e.name === "bump" && e.entity === self.id) ...`.
+   * Each event reaches each update once. Other hooks see the same list without using it up.
+   */
+  readonly events: readonly ScriptEvent[];
 }
+
+/** A game event as hooks see it. Custom events carry the name passed to world.emit. */
+export type ScriptEvent = DrawEvent;
 
 /** A game event as draw hooks see it. Custom events carry the name passed to world.emit. */
 export interface DrawEvent {
@@ -324,12 +511,20 @@ export interface RenderContext {
  * ```
  */
 export interface Script {
-  /** Runs once, on the entity's first frame. */
+  /** Runs once, on the entity's first frame. The scene's entities start before anything else on frame 1 (input, pointer, physics). */
   start?(ctx: ScriptContext): void;
   /** Runs every frame, after player input and before physics. */
   update?(ctx: ScriptContext): void;
   /** Runs when this entity starts touching another one (after physics). */
   touch?(ctx: ScriptContext, other: ScriptEntity): void;
+  /** Runs when the pointer clicks this entity (a `clickable` or a `ui` button), before `update`. */
+  click?(ctx: ScriptContext): void;
+  /**
+   * Runs when this entity, dragged by the pointer, is let go: `on` is what it landed on, `pile` the pile
+   * it was dropped on and `from` the pile it came from (cards). The engine has already moved it, so a rule
+   * that refuses the move puts it back: `if (!legal) world.deck(where.from!).put(self)`.
+   */
+  drop?(ctx: ScriptContext, where: { on: ScriptEntity | undefined; pile: string | undefined; from: string | undefined }): void;
   /**
    * Paints this entity in world space, every rendered frame, right after its sprite
    * (or instead of one: an entity without a sprite is drawn only by this hook).
@@ -358,16 +553,18 @@ export interface Script {
   render?(ctx: RenderContext): void;
 }
 
-export const SCRIPT_HOOKS = ["start", "update", "touch", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
+export const SCRIPT_HOOKS = ["start", "update", "touch", "click", "drop", "draw", "drawUI", "drawMenu", "sound", "render"] as const;
 
 /** Printed by `ludra components script`. Keep in sync with the interfaces above. */
 export const SCRIPT_API_REFERENCE = `A script file default-exports hooks. Only "import type" is allowed: scripts run without a bundler.
 
   import type { Script } from "@ludra/core";
   export default {
-    start(ctx) {},           // once, on the entity's first frame
+    start(ctx) {},           // once, on the entity's first frame (scene entities: before input on frame 1)
     update(ctx) {},          // every frame, after player input, before physics
     touch(ctx, other) {},    // when this entity starts touching another body (after physics)
+    click(ctx) {},           // when the pointer clicks this entity (clickable, or a ui button)
+    drop(ctx, { on, pile, from }) {}, // when this dragged entity is let go (already moved: put it back to refuse)
     draw(ctx) {},            // paint this entity in world space (browser only, every rendered frame)
     drawUI(ctx) {},          // paint screen-space UI; replaces the default HUD and win screen
     drawMenu(ctx) {},        // paint the pause / title menu yourself (ctx.menu: title, items, selected)
@@ -379,7 +576,26 @@ ctx.self      the entity: id, x, y, vx, vy, rotation, angularVelocity, 3D: z, vz
               applyImpulse(x, y, at?)  strike it (velocity += impulse / mass)    applyForce(x, y, at?)  push every frame;
               tween({ property, to | by, duration, ease?, delay?, repeat? })  ease x, y, rotation, scale or opacity;
               state (object kept between frames, testable as "<id>.state.<key>");
-              has("component"), touches(otherOrId)
+              has("component"), touches(otherOrId); health, maxHealth (read; with a "health" component)
+              grace (read): seconds left of a respawned player's grace (enemies and hits spare it; its sprite blinks)
+              card { face, back, up, suit, rank, pile } and ui { text, value, enabled, visible, ... }: writable fields
+              shooter { projectile, rate, aim, trigger, range, pattern.count/spread/spin, ... }: writable (boss phases, power-ups)
+              vehicle { speed, drifting, offTrack (read); maxSpeed, accel, turn, grip, boostsLeft, ... (write) }
+              team (read): its health's team, for friend or foe (world.all("health").filter(e => e.team !== self.team))
+              gridMove { col, row, player (read); kind, ai, attack, push, pushable, slide, solid, speed, every (write) }
+              melee { phase "ready" | "windup" | "active" | "recovery", timer (read): telegraph the wind-up;
+                      damage, reach, width, height, windup, active, recovery, knockback (write) }
+              flight { now (forward speed, read; a plane never drops below minSpeed); speed, minSpeed, maxSpeed, accel, ... (write) }
+              clickable { enabled, drag, return, snap, select }: writable (enabled = false ignores the pointer)
+              track { points, loop, laps, width, ... } (read-only copy)
+              look { yaw, pitch, eye { x, y, z }, dir { x, y, z } } (3D, read): where a looking character aims
+ctx.world     pointer          { x, y (world px), screenX, screenY, down, pressed, released, over (entity), present }
+              selected, select(entities)   what clickable { select: true } things are selected (click or box)
+              deck(name)        a pile of cards: size, cards(), top(), has(c), shuffle(), draw(to, n?), put(c, at?), pileOf(c)
+              grid              cell, x, y (cell 0,0's corner), columns, rows, moves, cellOf(e), toCell(x, y), center(col, row), at(col, row),
+                                free(col, row), wall(col, row), move(e, dx, dy), place(e, col, row), swap(a, b),
+                                matches(min = 3) -> groups, fall() -> moved, fullRows() -> rows   (see ludra components grid)
+              undo()            takes back the last grid move     turn, endTurn()   turns (scene "turns")
 ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score, lives (read/write)
               items.get(name), items.add(name, n?), items.take(name, n?) -> bool, items.all()   the inventory
               flags             story state: world.flags.metSmith = true; if (world.flags.quest === "done") ...
@@ -390,7 +606,13 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               win()             completes the level        lose()   game over
               goto(scenePath)   moves on to another scene (title -> level 1, a door to the next room)
               emit(name, data?) custom event: counted by "events.<name>" in tests, usable as an effects key
+              damage(entityOrId, amount, { knockback? }) -> bool   hurt it like a hit (events, invulnerability, dead at 0)
+              heal(entityOrId, amount)   alive(team) -> count of living things with health   wave (the wave under way)
+              race              the race on the scene's track: laps, countdown, racers [{ id, lap, place, best, finished }] | undefined
+              beat              the beat clock: bpm, beat, index, phase 0..1, onBeat, notes (tally), upcoming | undefined
               random()          deterministic, seeded by world.seed. Never use Math.random or Date
+              math.sin/cos/atan2/atan/asin   deterministic trigonometry (radians). Game logic never uses
+                                Math.sin, Math.cos, Math.atan2...: they round differently per machine
               raycast(from, to, { ignore?, sensors? }) -> { entity, x, y, distance, normal } | undefined
               findPath(from, to, { size?, cell? }) -> [{ x, y }, ...] | undefined   2D: a way around walls
                                 (static bodies) for a walker size px wide, as waypoints to walk in order; ends
@@ -402,6 +624,11 @@ ctx.world     time, frame, width, height, deaths, won, lost, exit (read); score,
               physics.name     "arcade" or "rapier"
               physics.raw       rapier only: { RAPIER, world, body(e), collider(e), toRapier(p), fromRapier(p) }:
                                 the whole Rapier API (Rapier is y-up: convert points). Not in draw hooks.
+ctx.events    what happened since this entity's last update, oldest first: [{ name, time, x, y, entity, data }]
+              data holds the details: bump { other }, hit { from, by, amount, health }, dead { from, team },
+              command { ids } (x, y: where), select { ids }, click {}, custom events: what emit was given.
+              React in update:  for (const e of ctx.events) if (e.name === "bump" && e.entity === self.id) ...
+              Each event reaches each update once; deterministic, and saved with the world.
 ctx.input     held(action), pressed(action)   actions: left right up down jump action
 ctx.params    the "params" object from the script component
 ctx.dt        seconds per frame (1/60)

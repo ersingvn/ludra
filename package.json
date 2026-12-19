@@ -12,7 +12,8 @@
     "test": "node --conditions=ludra-dev --test \"packages/*/test/*.test.ts\"",
     "ludra": "node --conditions=ludra-dev packages/cli/src/index.ts",
     "check:scripts": "tsc -p tsconfig.scripts.json",
-    "studio": "node --conditions=ludra-dev packages/cli/src/index.ts studio"
+    "studio": "node --conditions=ludra-dev packages/cli/src/index.ts studio",
+    "docs": "node --conditions=ludra-dev scripts/docs.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

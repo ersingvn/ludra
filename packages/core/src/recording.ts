@@ -1,4 +1,5 @@
 import { ACTIONS, type Action } from "./types.ts";
+import { lookOf, pointerOf, pointerSegment, samePointer, type PointerInput } from "./input.ts";
 import type { World } from "./world.ts";
 import { findPlayer } from "./solve.ts";
 
@@ -145,6 +146,9 @@ export class Recorder {
   /** Input runs of the take being recorded. */
   private runKey = "";
   private runFrames = 0;
+  /** The held actions of the run being recorded, and where the pointer was last given. */
+  private runActions = "";
+  private pointer: PointerInput | undefined;
   private seenDeaths = 0;
   private played = false;
   /** The world of the take being recorded. */
@@ -186,6 +190,8 @@ export class Recorder {
     };
     this.runKey = "";
     this.runFrames = 0;
+    this.runActions = "";
+    this.pointer = undefined;
     this.seenDeaths = 0;
     this.world = world;
   }
@@ -266,14 +272,25 @@ export class Recorder {
   }
 
   private addFrame(take: Take, input: ReadonlySet<Action>): void {
-    const key = ACTIONS.filter((action) => input.has(action)).join("+") || "wait";
-    if (key !== "wait") this.played = true;
-    if (key === this.runKey) this.runFrames++;
+    const actions = ACTIONS.filter((action) => input.has(action)).join("+");
+    // The pointer is written when it moves or its button changes: "press:x,y", "move:x,y", "release:x,y".
+    const given = pointerOf(input);
+    const moved = given !== undefined && !samePointer(given, this.pointer);
+    // A frame that turns the view is a one-frame "look:dx,dy:1f" of its own, so replay turns exactly as far.
+    const look = lookOf(input);
+    const turned = look !== undefined && (look.dx !== 0 || look.dy !== 0);
+    if (actions || moved || turned) this.played = true;
+    if (!moved && !turned && actions === this.runActions && this.runFrames > 0 && !this.runKey.includes("look:")) this.runFrames++;
     else {
       this.closeRun(take);
-      this.runKey = key;
+      this.runActions = actions;
+      const prefix = actions ? `${actions}+` : "";
+      const turn = turned ? `look:${look!.dx},${look!.dy}` : "";
+      // Both on one frame (a click while turning): "press:x,y:1f&look:dx,dy" — closeRun adds the last part's ":1f".
+      this.runKey = moved && turned ? `${prefix}${pointerSegment(this.pointer, given!)}:1f&${turn}` : moved ? `${prefix}${pointerSegment(this.pointer, given!)}` : turned ? `${prefix}${turn}` : actions || "wait";
       this.runFrames = 1;
     }
+    if (moved) this.pointer = { ...given! };
     take.frames++;
   }
 

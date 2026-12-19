@@ -4,9 +4,11 @@ import { actionsUsed, Gamepads, TouchControls } from "./controls.ts";
 import { entityBox, inputKey, REPLAY_LIMIT, replayScene, type GameControl } from "./studio-link.ts";
 import { physicsEngineName } from "./engines.ts";
 import { drawDialogue } from "./dialogue-ui.ts";
+import { drawHealth } from "./combat-ui.ts";
 import { parseFrames, type Sprite } from "./components.ts";
 import { collectAssetPaths } from "./effects.ts";
-import { InputScript } from "./input.ts";
+import { InputScript, withInput, type LookInput, type PointerInput } from "./input.ts";
+import { drawCard, drawSelection, drawUIElement } from "./ui.ts";
 import { LABEL_HEIGHT, layoutLabels, type Label } from "./labels.ts";
 import { ParticleSystem } from "./particles.ts";
 import { pixelText } from "./pixelfont.ts";
@@ -18,7 +20,7 @@ import { drawGhost, drawGrid, type StudioOverlay } from "./studio-draw.ts";
 import { FIXED_DT } from "./time.ts";
 import type { Body } from "./components.ts";
 import type { Action, PostFxDef, SceneDef } from "./types.ts";
-import { World, type Entity, type GameEvent } from "./world.ts";
+import { scriptEvent, World, type Entity, type GameEvent } from "./world.ts";
 
 export { Recorder };
 export { connectStudio, type GameControl, type StudioLink } from "./studio-link.ts";
@@ -407,7 +409,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     return saved ? { exists: true, scene: saved.scene } : { exists: false };
   };
   const newWorld = (def: SceneDef, carry: Carry | undefined, checkpoint?: string) => {
-    const made = new World(def, { scripts, carry, progress: progressOption(), ...(checkpoint ? { checkpoint } : {}) });
+    const made = new World(def, { scripts, carry, progress: progressOption(), view: { width: ctx.canvas.width, height: ctx.canvas.height }, ...(checkpoint ? { checkpoint } : {}) });
     progressEvents = 0;
     return made;
   };
@@ -706,6 +708,74 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
   }
   let pressedBefore: ReadonlySet<Action> = new Set();
 
+  // The pointer: mouse, touch and pen are one pointer (the primary one). A touch on the on-screen
+  // buttons is theirs, not the game's. A click shorter than a frame still reaches the simulation.
+  let pointerAt: { x: number; y: number } | undefined;
+  let pointerDown = false;
+  let pointerTap = false;
+  const canvasPoint = (clientX: number, clientY: number, strict: boolean) => {
+    const r = screen.output.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return undefined;
+    if (strict && (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom)) return undefined;
+    return { x: ((clientX - r.left) / r.width) * ctx.canvas.width, y: ((clientY - r.top) / r.height) * ctx.canvas.height };
+  };
+  const onPointer = (event: PointerEvent) => {
+    if (!event.isPrimary) return;
+    if (event.type === "pointerup" || event.type === "pointercancel") {
+      pointerDown = false;
+      return;
+    }
+    if (event.pointerType !== "mouse" && touch?.covers(event.clientX, event.clientY)) return;
+    if (event.type === "pointerdown") {
+      if (event.button !== 0) return;
+      const at = canvasPoint(event.clientX, event.clientY, true);
+      if (!at) return;
+      sounds.unlock();
+      pointerAt = at;
+      pointerDown = pointerTap = true;
+      return;
+    }
+    pointerAt = canvasPoint(event.clientX, event.clientY, false) ?? pointerAt;
+  };
+  /** Where the pointer is for the simulation: on the screen, and in the world through the camera that was drawn. */
+  const pointerInput = (): PointerInput | undefined => {
+    if (!pointerAt) return undefined;
+    const seen = view.renderer ? undefined : view.lastView;
+    const place = seen ? { x: seen.cameraX + pointerAt.x / seen.zoom, y: seen.cameraY + pointerAt.y / seen.zoom } : {};
+    return { ...place, sx: pointerAt.x, sy: pointerAt.y, down: pointerDown || pointerTap };
+  };
+  // Looking around (v1.0 motion): with a character that looks or a flyer, a click locks the mouse to
+  // the game and its movement turns the view; a finger dragging on the game does the same, and the
+  // right stick. What a frame gathers goes into its first step as "look" (degrees), like a script's look:dx,dy.
+  const lookTurn: LookInput = { dx: 0, dy: 0 };
+  let padLook = { x: 0, y: 0 };
+  const looker = () => world.entities.find((e) => (e.character && e.character.look !== "none") || e.flight);
+  const sensitivity = () => looker()?.character?.sensitivity ?? 0.15;
+  const onLook = (event: PointerEvent | MouseEvent) => {
+    if (!looker()) return;
+    if (document.pointerLockElement === canvas) {
+      lookTurn.dx += event.movementX * sensitivity();
+      lookTurn.dy += event.movementY * sensitivity();
+    } else if (event instanceof PointerEvent && event.pointerType !== "mouse" && pointerDown && event.type === "pointermove") {
+      lookTurn.dx += event.movementX * sensitivity() * 2;
+      lookTurn.dy += event.movementY * sensitivity() * 2;
+    }
+  };
+  if (typeof document !== "undefined") {
+    canvas.addEventListener("click", () => {
+      if (looker() && document.pointerLockElement !== canvas && !menu) canvas.requestPointerLock?.()?.catch?.(() => {});
+    });
+    window.addEventListener("mousemove", onLook);
+    window.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse") onLook(event);
+    });
+  }
+  if (typeof document !== "undefined") {
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) window.addEventListener(type, onPointer);
+    // Touches on the game are the pointer, not scrolling or zooming the page.
+    canvas.style.touchAction = "none";
+  }
+
   const stepOnce = (input: ReadonlySet<Action>) => {
     try {
       world.step(input);
@@ -719,6 +789,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
       crashed(crash);
     }
     tapped.clear();
+    pointerTap = false;
     view.step(world, (sound) => sounds.play(sound));
   };
 
@@ -731,6 +802,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     if (!paused && !menu) accumulator += Math.min(MAX_FRAME_TIME, (now - last) / 1000);
     last = now;
     const pad = gamepads.poll();
+    padLook = pad.look;
     if (pad.mute) sounds.muted = !sounds.muted;
     pressed = touch && touch.held.size > 0 ? new Set([...pad.actions, ...touch.held]) : pad.actions;
     if (pad.pause) {
@@ -749,8 +821,13 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     for (const action of suppressed) if (!held.has(action) && !pressed.has(action)) suppressed.delete(action);
     const input = () => {
       const all = tapped.size > 0 || pressed.size > 0 ? new Set([...held, ...pressed, ...tapped]) : held;
-      if (suppressed.size === 0) return all;
-      return new Set([...all].filter((action) => !suppressed.has(action)));
+      const actions = suppressed.size === 0 ? all : new Set([...all].filter((action) => !suppressed.has(action)));
+      const pointer = pointerInput();
+      // The right stick turns 180°/s at full lean; the mouse's movement since the last step all at once.
+      const turn = { dx: lookTurn.dx + padLook.x * 180 * FIXED_DT, dy: lookTurn.dy + padLook.y * 180 * FIXED_DT };
+      lookTurn.dx = lookTurn.dy = 0;
+      const look = turn.dx !== 0 || turn.dy !== 0 ? turn : undefined;
+      return pointer || look ? withInput(actions, { pointer, look }) : actions;
     };
     if (paused) {
       for (; pendingSteps > 0 && !crash && !loading; pendingSteps--) stepOnce(input());
@@ -926,7 +1003,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
         const { images, shader } = await loadScene(next, options, scripts);
         await usePhysics(next, options);
         const renderer = await useRenderer3D(next, options, canvas.width, canvas.height);
-        const replayed = replayScene(next, frameInputs, { scripts, ...(startCarry ? { carry: startCarry } : {}) });
+        const replayed = replayScene(next, frameInputs, { scripts, view: world.view, ...(startCarry ? { carry: startCarry } : {}) });
         const soundChanged = JSON.stringify([scene.sounds, scene.music]) !== JSON.stringify([next.sounds, next.music]);
         if (scenePath === undefined) entryScene = next;
         scene = next;
@@ -964,6 +1041,7 @@ export async function startGame(canvas: HTMLCanvasElement, firstScene: SceneDef,
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointerdown", menuPointer, { capture: true });
     window.removeEventListener("pointermove", menuPointer, { capture: true });
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) window.removeEventListener(type, onPointer);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     touch?.dispose();
   };
@@ -1015,7 +1093,7 @@ export async function captureFrames(canvas: HTMLCanvasElement, scene: SceneDef, 
     if (!view.renderer) throw new Error("A camera view only works on 3D scenes; 2D scenes always show the whole frame their camera sees.");
     view.renderer.view = options.camera;
   }
-  const world = new World(scene, { scripts, carry: options.carry });
+  const world = new World(scene, { scripts, carry: options.carry, view: { width: canvas.width, height: canvas.height } });
   const script = InputScript.parse(options.inputs ?? "");
   const wanted = new Set(options.frames);
   const last = Math.max(0, ...options.frames);
@@ -1362,14 +1440,20 @@ class View {
     ctx.scale(zoom, zoom);
     ctx.translate(-cameraX, -cameraY);
     const layer = (e: Entity) => e.sprite?.layer ?? 0;
-    const visible = world.entities.filter((e) => (e.sprite || e.script?.module.draw) && !this.hidden.has(e.id)).sort((a, b) => layer(a) - layer(b));
+    // Cards draw in pile order, the one being dragged on top.
+    const visible = world.entities
+      .filter((e) => (e.sprite || e.card || e.script?.module.draw) && !e.ui && !this.hidden.has(e.id))
+      .sort((a, b) => layer(a) - layer(b) || (a.card?.order ?? 0) - (b.card?.order ?? 0));
+    const theme = { font: firstFont(this.scene), image: (path: string) => this.images.get(path) };
     for (const e of visible) {
       const shift = this.shifted(e);
       if (shift) {
         ctx.save();
         ctx.translate(shift.dx, shift.dy);
       }
-      if (e.sprite && e.sprite.opacity > 0) {
+      // A respawned player blinks while nothing can hurt it.
+      const blink = !!e.grace && Math.floor(e.grace / 4) % 2 === 1;
+      if (e.sprite && e.sprite.opacity > 0 && !blink) {
         ctx.save();
         ctx.globalAlpha *= Math.min(1, e.sprite.opacity);
         if (e.sprite.scale !== 1) {
@@ -1381,10 +1465,15 @@ class View {
         this.drawSprite(ctx, e, world.time);
         ctx.restore();
       }
+      if (e.card && !e.sprite && !e.script?.module.draw) {
+        const s = world.interaction;
+        drawCard(ctx, e, { hover: world.pointer.over === e.id && !!e.clickable, dragging: s.dragging === e.id, selected: s.selected.includes(e.id) }, theme);
+      }
       if (e.script?.module.draw) this.drawHook(ctx, world, e, "draw", viewInfo);
       if (shift) ctx.restore();
     }
     this.particles.draw(ctx);
+    if (world.interaction.selected.length > 0 || world.interaction.box) drawSelection(ctx, world.entities, world.interaction, zoom);
     if (this.studio.grid > 0) drawGrid(ctx, this.studio.grid, viewInfo);
     if (this.studio.ghost) drawGhost(ctx, this.scene, this.studio.ghost, this.images, zoom);
     if (this.debug) this.drawDebug(ctx, world, zoom);
@@ -1397,6 +1486,13 @@ class View {
   /** The HUD: the game's own drawUI hooks, or the default one with its end screens. */
   private drawInterface(ctx: CanvasRenderingContext2D, world: World, muted: boolean, continues: boolean, viewInfo: DrawContext["view"]): void {
     const { width: viewWidth, height: viewHeight } = ctx.canvas;
+    // ui elements in the engine's look, unless their own drawUI hook draws them.
+    const elements = world.entities.filter((e) => e.ui?.visible && !e.script?.module.drawUI && !this.hidden.has(e.id)).sort((a, b) => a.ui!.layer - b.ui!.layer);
+    const theme = { font: firstFont(this.scene), image: (path: string) => this.images.get(path) };
+    for (const e of elements) {
+      const pressing = world.interaction.pressOn === e.id && world.pointer.down;
+      drawUIElement(ctx, e, { width: viewWidth, height: viewHeight }, world.uiText(e), world.uiValue(e), { hover: world.pointer.over === e.id, down: pressing }, theme);
+    }
     if (world.hasHook("drawUI")) {
       // The game draws its own interface.
       for (const e of [...world.entities]) if (e.script?.module.drawUI) this.drawHook(ctx, world, e, "drawUI", viewInfo);
@@ -1407,11 +1503,19 @@ class View {
     const parts: string[] = [];
     if (world.lives !== undefined) parts.push(`${"♥".repeat(Math.max(0, Math.min(world.lives, 10)))}${world.lives > 10 ? ` ${world.lives}` : ""}`);
     if (this.scoring || world.score !== 0) parts.push(`Score ${world.score}`);
-    if (world.lives === undefined) parts.push(`Deaths ${world.deaths}`);
+    // A grid game counts moves (and turns); deaths only where players can die.
+    if (world.gridDef) {
+      parts.push(`Moves ${world.gridState.moves}`);
+      if (world.turns) parts.push(`Turn ${world.gridState.turn + 1}`);
+    }
+    if (world.lives === undefined && (!world.gridDef || world.deaths > 0)) parts.push(`Deaths ${world.deaths}`);
     ctx.textAlign = "left";
     ctx.font = "600 18px system-ui, sans-serif";
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(parts.join("   "), 16, 30);
+    // A game with its own ui elements has its own interface: no score line over it.
+    if (elements.length === 0) ctx.fillText(parts.join("   "), 16, 30);
+    // The player's health (combat), as hearts or a bar under that line.
+    drawHealth(ctx, world);
     ctx.textAlign = "right";
     ctx.font = "500 13px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
@@ -1700,12 +1804,7 @@ function recentEvents(world: World, name: string | undefined, seconds: number): 
 }
 
 /** A game event as draw and sound hooks see it. */
-function hookEvent(event: GameEvent): DrawEvent {
-  // Custom events carry what the script passed; built-in ones their own details (item, enemy, checkpoint...).
-  const { type: _type, frame: _frame, time, x, y, entity, ...details } = event as GameEvent & { data?: unknown };
-  const data = event.type === "custom" ? event.data : details;
-  return { name: event.type === "custom" ? event.name : event.type, time, x, y, entity, data };
-}
+const hookEvent = (event: GameEvent): DrawEvent => scriptEvent(event);
 
 /** Frames off the ground before a platformer counts as falling (jumps show at once). */
 const FALL_GRACE = 3;

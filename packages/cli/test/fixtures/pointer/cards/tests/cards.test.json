@@ -1,0 +1,29 @@
+{
+  "tests": [
+    {
+      "name": "the Deal button deals three cards into the hand",
+      "inputs": "click:screen:870,496, wait:0.1s",
+      "assert": ["pile.hand == 3", "pile.draw == 7", "events.deal == 3", "events.click == 1"]
+    },
+    {
+      "name": "a second click deals no more while the hand is full",
+      "inputs": "click:screen:870,496, wait:0.1s, click:screen:870,496, wait:0.1s",
+      "assert": ["pile.hand == 3", "pile.draw == 7"]
+    },
+    {
+      "name": "dragging the top hand card to the table plays it",
+      "inputs": "click:screen:870,496, wait:0.1s, drag:460,420>480,200:0.3s, wait:0.1s",
+      "assert": ["pile.table == 1", "pile.hand == 2", "events.drag == 1", "events.drop == 1"]
+    },
+    {
+      "name": "a card dropped on nothing goes back to the hand",
+      "inputs": "click:screen:870,496, wait:0.1s, drag:460,420>800,100:0.3s, wait:0.1s",
+      "assert": ["pile.table == 0", "pile.hand == 3"]
+    },
+    {
+      "name": "three cards on the table win",
+      "inputs": "click:screen:870,496, wait:0.1s, drag:460,420>480,200:0.3s, drag:380,420>480,200:0.3s, drag:300,420>480,200:0.3s, wait:0.1s",
+      "assert": ["won == true", "pile.table == 3"]
+    }
+  ]
+}

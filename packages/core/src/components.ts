@@ -1,3 +1,5 @@
+import { MOTION_COMPONENTS } from "./motion-components.ts";
+
 export type FieldSpec =
   | { type: "number"; default?: number; min?: number; description: string }
   | { type: "string"; default?: string; description: string }
@@ -13,6 +15,8 @@ export type FieldSpec =
   | { type: "strings"; default?: string[]; description: string }
   /** A list of JSON objects, checked by the component's own rules (dialogue lines). */
   | { type: "list"; default?: Record<string, unknown>[]; description: string }
+  /** A path: an entity's id (a track) or a list of points [[x, y], ...]. */
+  | { type: "path"; default?: string; description: string }
   /** Degrees: a number in 2D, { "x", "y", "z" } in 3D. */
   | { type: "rotation"; default?: number; description: string }
   /** A direction: degrees in 2D, an { "x", "y", "z" } vector in 3D. */
@@ -51,6 +55,24 @@ export const COMPONENT_NAMES = [
   "camera3d",
   "tilemap",
   "tween",
+  "health",
+  "damage",
+  "projectile",
+  "shooter",
+  "melee",
+  "spawner",
+  "vehicle",
+  "driver",
+  "track",
+  "follow",
+  "beat",
+  "flight",
+  "clickable",
+  "ui",
+  "card",
+  "pile",
+  "gridMove",
+  "gridTarget",
 ] as const;
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 
@@ -172,7 +194,8 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       variableJump: { type: "boolean", default: true, description: "Releasing jump early cuts the jump short." },
       maxSlope: { type: "number", min: 0, default: 50, description: "Rapier only. Steepest slope in degrees the player can walk up; steeper ones slide it back down." },
       stepHeight: { type: "number", min: 0, default: 10, description: "Rapier only. Ledges up to this many px are stepped onto without jumping (stairs, bumps). 0 turns it off." },
-      push: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
+      push: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player pushes dynamic bodies, as a multiple of its own mass (scripts read it as self.mass; it is density × width × height). A body much heavier than push × its mass barely moves: make crates the player should shove lighter than that. 0 = can't push." },
+      weight: { type: "number", min: 0, default: 1, description: "Rapier only. How hard the player presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless." },
     },
   },
   topdown: {
@@ -202,8 +225,20 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       variableJump: { type: "boolean", default: true, description: "Releasing jump early cuts the jump short." },
       maxSlope: { type: "number", min: 0, default: 50, description: "Steepest slope in degrees it can walk up." },
       stepHeight: { type: "number", min: 0, default: 0.3, description: "Ledges up to this many metres are stepped onto without jumping (stairs). 0 turns it off." },
-      push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass. 0 = can't push." },
+      push: { type: "number", min: 0, default: 1, description: "How hard it pushes dynamic bodies, as a multiple of its own mass (self.mass: density × its volume). A body much heavier than push × its mass barely moves. 0 = can't push." },
+      weight: { type: "number", min: 0, default: 1, description: "How hard it presses down on a dynamic body it stands on, as a multiple of its own weight (mass × gravity): seesaws tip, scales sink. 0 = weightless." },
       faceMovement: { type: "boolean", default: true, description: "Turns to face the way it walks (rotation y), so its mesh looks where it goes." },
+      look: {
+        type: "enum",
+        values: ["none", "pointer", "stick"],
+        default: "none",
+        description:
+          'First- and third-person control. "pointer": the mouse turns the view (pointer lock: click the game; touch: drag; the right stick too), up/down walk forward and back where it faces, left/right strafe. "stick": left/right turn it (keyboard and d-pad aiming; the right stick and mouse still look), up/down walk. "none": the arrow keys walk along x/z. Input scripts turn it with "look:dx,dy" (degrees right and down). Pair it with camera3d "firstPerson" or "thirdPerson".',
+      },
+      turnSpeed: { type: "number", min: 0, default: 150, description: 'look "stick": degrees per second left/right turn it.' },
+      pitchLimit: { type: "number", min: 0, default: 80, description: "How far up or down it can look, in degrees." },
+      invertY: { type: "boolean", default: false, description: "Looking: moving the mouse or stick up looks down (flight-stick style)." },
+      sensitivity: { type: "number", min: 0, default: 0.15, description: "Degrees the view turns per pixel the mouse moves (browser; input scripts give degrees)." },
     },
   },
   collectible: {
@@ -225,7 +260,7 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
   },
   chase: {
     description:
-      'Hunts a target: once it sees it (within "sight" px, with nothing solid in between) it goes after it, around walls in a top-down world (gravity 0) or along the ground in a side view (it stops at ledges). When the target gets away it searches where it last saw it for "memory" seconds, then walks back home. Fires "spot" and "giveup" events, for effects and tests. With a "patrol", it patrols until it spots something. Needs a dynamic or kinematic body. In 3D it walks the ground on x/z around what is in its way and turns to face where it goes; sight, lose and speed are then in metres and m/s (defaults 10 m and 3.5 m/s).',
+      'Hunts a target: once it sees it (within "sight" px, with nothing solid in between) it goes after it, around walls in a top-down world (gravity 0) or along the ground in a side view (it stops at ledges). When the target gets away it searches where it last saw it for "memory" seconds, then walks back home. When its target dies it gives up at once and goes home (and a respawned player has world.respawnGrace seconds, 1 by default, when hunters ignore it and enemies spare it). Fires "spot" and "giveup" events, for effects and tests. With a "patrol", it patrols until it spots something. Needs a dynamic or kinematic body. In 3D it walks the ground on x/z around what is in its way and turns to face where it goes; sight, lose and speed are then in metres and m/s (defaults 10 m and 3.5 m/s).',
     requires: ["transform", "body"],
     fields: {
       target: { type: "string", default: "player", description: 'Who it hunts: "player" (the first platformer, topdown or character) or an entity id.' },
@@ -239,11 +274,117 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
   },
   hazard: {
     description:
-      "Touching it kills a platformer, which respawns at its start position. Use for spikes, lava and enemies. Its body must be a sensor.",
+      "Touching it kills a platformer, which respawns at its start position. Use for spikes, lava and enemies. Its body must be a sensor. For world.respawnGrace seconds after a respawn (1 by default) moving hazards (enemies) spare the player, which blinks; static ones (spikes, lava) still kill.",
     requires: ["transform", "body"],
     fields: {
       stompable: { type: "boolean", default: false, description: "Landing on it from above destroys it and bounces the player instead." },
       score: { type: "number", default: 0, description: "Points added when stomped." },
+      damage: {
+        type: "number",
+        min: 0,
+        default: 0,
+        description: 'Health it takes from a player with a "health" component (with its invulnerable time between hits). 0 = kills outright, as for a player without health.',
+      },
+    },
+  },
+  health: {
+    description:
+      'Can be hurt and destroyed. Anything with "damage" that touches it (bullets, swords, enemies) takes health away, unless it is on the same team; at 0 it is "dead". Fires "hit" (amount, from, health left) and "dead". A player\'s health is on the default HUD (hearts, or a bar past 10) and comes back full when it respawns. Tests: "health.<id> >= 2", "alive.enemy == 0".',
+    requires: ["transform"],
+    fields: {
+      max: { type: "number", min: 1, default: 3, description: "Full health, and what it starts with." },
+      team: { type: "string", default: "", description: 'Its side: "player", "enemy", "ally", "base", anything. Damage never hurts its own team unless its "to" names it. "" = "player" for players, "enemy" for everything else.' },
+      invulnerable: { type: "number", min: 0, default: 0, description: 'Seconds it can\'t be hurt after a hit (the blink after a player is struck). 0 = every hit counts. Players usually want 0.5 to 1.' },
+      onZero: {
+        type: "enum",
+        values: ["", "remove", "respawn", "event"],
+        default: "",
+        description: 'What dead means: remove (gone), respawn (back where it started, full health; a player loses a life), event (stays at 0 and only fires "dead", for a script to decide). "" = respawn for players, remove for everything else.',
+      },
+      score: { type: "number", default: 0, description: "Points added when it dies (an enemy shot down)." },
+      drop: { type: "string", default: "", description: 'A prefab spawned where it dies: a coin, a heart, a power-up. "" = nothing.' },
+      lose: { type: "boolean", default: false, description: "The game is over when it dies: the base in tower defense, the one you escort." },
+      hud: { type: "enum", values: ["auto", "hearts", "bar", "none"], default: "auto", description: "Players: how the default HUD shows it. auto = hearts up to 10, a bar above. A game's own drawUI replaces it." },
+    },
+  },
+  damage: {
+    description:
+      'Hurts what it touches: a bullet, a sword, spikes, an enemy\'s body. Each new touch takes "amount" from the other\'s health (staying in contact hurts again once the target\'s invulnerable time is over). Teams keep friendly fire out: by default it hurts every team but its own (its own health\'s team, or for a projectile the shooter\'s); "to" lists the teams it hurts instead.',
+    requires: ["transform", "body"],
+    fields: {
+      amount: { type: "number", min: 0, default: 1, description: "Health taken per hit." },
+      to: { type: "strings", default: [], description: 'Teams it hurts, e.g. ["player"] for an enemy bullet, ["enemy"] for the player\'s. [] = every team but its own.' },
+      knockback: { type: "number", min: 0, default: 0, description: "Speed (px/s, 3D m/s) the target is pushed away from it with, for a moment its controls can't override." },
+      once: { type: "boolean", default: false, description: "Hurts each target once in its life (an explosion, a trap that springs), instead of again on every new touch." },
+    },
+  },
+  projectile: {
+    description:
+      'Flies by itself: a bullet, an arrow, a fireball. A "shooter" spawns it pointed where it aims (it moves at "speed" along that line; a dynamic body arcs under gravity instead). It is removed after "life" seconds, when it leaves the world, or when it hits a solid (unless it bounces). With "damage" it hurts what it hits and is used up (unless it pierces). Use a sensor body.',
+    requires: ["transform", "body"],
+    fields: {
+      speed: { type: "number", min: 0, default: 480, description: "px/s (3D: m/s; default there 20)." },
+      life: { type: "number", min: 0, default: 2, description: "Seconds before it disappears." },
+      pierce: { type: "number", min: 0, default: 0, description: "Targets it passes through before it is used up. 0 = stops at the first." },
+      bounce: { type: "number", min: 0, default: 0, description: "Times it bounces off solids before it is removed." },
+      homing: { type: "number", min: 0, default: 0, description: "Degrees per second it turns toward the nearest target it can hurt. 0 = flies straight." },
+    },
+  },
+  shooter: {
+    description:
+      'Fires "projectile" prefabs. A player fires while its trigger is held; anything else fires on its own (when a target is within "range", if set). "aim": facing (the way it moves or last moved), pointer (the mouse or touch, when the game has one; facing otherwise), stick (the arrow keys held now, else facing), target (the nearest one it can hurt, or "target"), or a number: degrees clockwise from right (2D: -90 is up; 3D: a turn around y, 0 = -z). "pattern" fans or rings shots and spins them: bullet hell. In 3D (or 2D) "hitscan" fires an instant ray instead of a projectile. Fires "shoot".',
+    requires: ["transform"],
+    fields: {
+      projectile: { type: "string", default: "", description: 'The prefab to fire, e.g. "bullet". It needs a "projectile" component (and "damage" to hurt).' },
+      rate: { type: "number", min: 0.01, default: 4, description: "Shots per second while firing." },
+      aim: { type: "string", default: "facing", description: 'facing, pointer, stick, target, or a number of degrees (see above), e.g. "aim": -90.' },
+      trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player, always for anything else.' },
+      target: { type: "string", default: "", description: 'aim target and range: an entity id or a team. "" = the nearest thing it can hurt.' },
+      lead: {
+        type: "enum",
+        values: ["auto", "always", "never"],
+        default: "auto",
+        description:
+          'aim "target" with projectiles: shoot where a moving target will be when the shot gets there, from its velocity and the projectile speed. auto = lead anything but a player (towers hit fast creeps; enemies still aim straight at the player, which is fair); always; never.',
+      },
+      range: { type: "number", min: 0, default: 0, description: "Only fires when its target is this close (towers, turrets, enemies that wait). 0 = any distance." },
+      pattern: { type: "object", default: {}, description: '{ "count": shots per volley, "spread": degrees they fan over (360 = a ring), "spin": degrees per second the pattern turns }. E.g. { "count": 12, "spread": 360, "spin": 40 } spirals.' },
+      offset: { type: "number", min: 0, default: 0, description: "How far ahead of its center shots appear. 0 = just outside its body." },
+      delay: { type: "number", min: 0, default: 0, description: "Seconds before the first shot." },
+      hitscan: { type: "boolean", default: false, description: 'An instant ray instead of a projectile (3D guns, lasers): hurts the first thing with health on the line, up to "distance".' },
+      damage: { type: "number", min: 0, default: 1, description: "hitscan: health each shot takes." },
+      distance: { type: "number", min: 0, default: 0, description: "hitscan: how far the ray reaches. 0 = 1000 px (100 m in 3D)." },
+    },
+  },
+  melee: {
+    description:
+      'A short swing that hurts what is in front of it: a sword, a punch, a bite. A player swings when it presses its trigger; anything else when a target is in reach. A swing winds up, strikes for "active" seconds (a box of width × height, "reach" ahead of its center, hurts each target once) and recovers; it can\'t swing again until then. Fires "swing" when it strikes.',
+    requires: ["transform"],
+    fields: {
+      damage: { type: "number", min: 0, default: 1, description: "Health each strike takes." },
+      width: { type: "number", min: 0, default: 0, description: "Strike box size along its facing. 0 = 32 px (3D: 1 m)." },
+      height: { type: "number", min: 0, default: 0, description: "Strike box size across. 0 = 32 px (3D: 1 m)." },
+      reach: { type: "number", min: 0, default: 0, description: "From its center to the box's center. 0 = just outside its body." },
+      windup: { type: "number", min: 0, default: 0.08, description: "Seconds between the press and the strike (anticipation)." },
+      active: { type: "number", min: 0.01, default: 0.12, description: "Seconds the strike hurts." },
+      recovery: { type: "number", min: 0, default: 0.2, description: "Seconds after, before it can swing again." },
+      trigger: { type: "enum", values: ["", "action", "jump", "always"], default: "", description: '"" = action for a player; anything else swings when a target is in reach.' },
+      knockback: { type: "number", min: 0, default: 0, description: "Speed the target is pushed away with." },
+      to: { type: "strings", default: [], description: "Teams it hurts. [] = every team but its own." },
+    },
+  },
+  spawner: {
+    description:
+      'Makes copies of a prefab over time: enemies from a cave, cars on a road, meteors. Every "every" seconds, up to "count" in all and "max" alive at once, at its position (or anywhere in "area" around it, by the world\'s seed). With "path", what it spawns walks that path (tower defense). Fires "spawn".',
+    requires: ["transform"],
+    fields: {
+      prefab: { type: "string", description: 'The prefab to spawn, e.g. "slime".' },
+      every: { type: "number", min: 0.01, default: 1, description: "Seconds between spawns." },
+      count: { type: "number", min: 0, default: 0, description: "How many in all. 0 = no end." },
+      max: { type: "number", min: 0, default: 0, description: "Most alive at once: it waits while there are this many. 0 = no limit." },
+      delay: { type: "number", min: 0, default: 0, description: "Seconds before the first one." },
+      area: { type: "object", default: {}, description: '{ "width", "height" } (3D: and "depth") around it to spawn anywhere in. {} = exactly at its center.' },
+      path: { type: "path", default: "", description: 'What it spawns walks (it gets a "follow"): a track\'s id, or world points [[x, y], ...]. "" = none.' },
     },
   },
   item: {
@@ -452,7 +593,12 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       '3D: the camera. follow = behind and above the target (the player by default), never turning with it; orbit = circling the target; firstPerson = from the target\'s eyes, looking where it faces; fixed = from this entity\'s position toward lookAt. Without one, a follow camera watches the first character. Presentation only.',
     requires: ["transform"],
     fields: {
-      mode: { type: "enum", values: ["follow", "orbit", "firstPerson", "fixed"], default: "follow", description: "How it moves." },
+      mode: {
+        type: "enum",
+        values: ["follow", "orbit", "firstPerson", "thirdPerson", "fixed"],
+        default: "follow",
+        description: "How it moves. thirdPerson: behind the target where it faces and looks (a character with look, a flyer, a car), distance behind and height above, pulled in front of walls so they never hide the player.",
+      },
       target: { type: "string", default: "", description: "Id of the entity to watch. Empty = the first character." },
       fov: { type: "number", min: 1, default: 55, description: "Vertical field of view in degrees. 35 = telephoto, 75 = wide." },
       distance: { type: "number", min: 0, default: 9, description: "follow and orbit: how far from the target, in metres." },
@@ -500,6 +646,108 @@ export const COMPONENTS: Record<ComponentName, ComponentSpec> = {
       },
       repeat: { type: "enum", values: ["once", "loop", "pingpong"], default: "once", description: "once, loop (jump back and go again) or pingpong (there and back forever)." },
       on: { type: "string", default: "", description: 'Start when this event fires (a built-in one like "checkpoint", or a name a script emits). Empty = start with the scene.' },
+    },
+  },
+  ...MOTION_COMPONENTS,
+  // Grid components (v1.0 part B), explained in grid.ts.
+  gridMove: {
+    description:
+      'Moves one cell at a time on the scene\'s grid ("grid": { "cell": 40 }; 40 px cells from the top-left if the scene has none). It snaps to the cell its transform is in, and its picture glides from cell to cell. player: the arrow keys (stick, touch) move it a cell per press, repeating while held. Walls are static solid bodies (tilemap tiles), and solid gridMove things. push + pushable is sokoban; slide is ice (it keeps going until something stops it). ai moves it on its own: every `every` seconds, or after each player move when the scene has "turns". attack makes a bump a strike (roguelikes). Events: move, push, bump (other: what it walked into), undo, turn. Give it a sprite, not a body. world.grid has match and fall helpers for match-3 and falling blocks; `ludra solve` solves push and slide puzzles exactly.',
+    requires: ["transform"],
+    fields: {
+      player: { type: "boolean", default: false, description: "The arrow keys (stick, touch, input scripts) move it." },
+      push: { type: "boolean", default: false, description: "Walking into a pushable thing pushes it a cell, when the cell beyond is free." },
+      pushable: { type: "boolean", default: false, description: "Something with push can push it (a crate). gridTarget cells want these." },
+      slide: { type: "boolean", default: false, description: "Ice: once moving it keeps going until a wall or a solid thing stops it." },
+      solid: { type: "boolean", default: true, description: "Nothing else moves into its cell. False: things pass over it (a key, a coin)." },
+      speed: { type: "number", min: 0, default: 12, description: "Cells per second its picture glides; the move itself is at once. 0 = it jumps." },
+      repeat: { type: "number", min: 0, default: 0.2, description: "player: seconds a key is held before it repeats (then one cell each time it arrives). 0 = one cell per press." },
+      ai: { type: "enum", values: ["none", "chase", "flee", "wander"], default: "none", description: 'chase walks the shortest way to the player and "bump"s it when next to it; flee steps away; wander steps anywhere free (seeded).' },
+      every: { type: "number", min: 0.02, default: 0.5, description: "ai without turns: seconds between steps." },
+      kind: { type: "string", default: "", description: 'What it is for matching and falling ("red", "gem-3"): world.grid.matches() groups the same kind; world.grid.fall() drops things with a kind.' },
+      attack: {
+        type: "number",
+        min: 0,
+        default: 0,
+        description:
+          'Roguelike melee: bumping a solid thing that has "health" on another team strikes it for this much damage (a "hit", "dead" at 0). A strike by the player ends its turn (scene "turns") without counting as a move; an ai "chase" mover strikes the player when next to it. 0 = a bump does nothing but fire "bump" (a script can see it in ctx.events).',
+      },
+    },
+  },
+  gridTarget: {
+    description: "A cell that wants something pushable on it (sokoban's goal squares). When every gridTarget holds a pushable gridMove, the level is won. Usually a sensor-free sprite under the crates.",
+    requires: ["transform"],
+    fields: {},
+  },
+  // Pointer components (v1.0 part B), explained in ui.ts.
+  clickable: {
+    description:
+      'The pointer (mouse, touch, pen) can work it. Pressing and letting go on it fires "click" (and its script\'s click hook); the pointer coming over it fires "hover". With drag it follows the pointer ("drag", then "drop" with what it was let go on); with select a click selects it and a box drawn on empty ground selects every one inside (world.selected, "select"); a click on the ground with something selected fires "command" (move there). Tests: "click:x,y", "drag:x1,y1>x2,y2:0.3s".',
+    requires: ["transform"],
+    fields: {
+      drag: { type: "boolean", default: false, description: "The pointer can drag it." },
+      return: { type: "boolean", default: false, description: "Dropped where nothing takes it (no pile or slot), it goes back to where the drag began." },
+      snap: { type: "number", min: 0, default: 0, description: "Dropped, it lands on the nearest multiple of this many px (a board's cell). 0 = where it was let go." },
+      select: { type: "boolean", default: false, description: "A click or a selection box selects it (strategy games): world.selected." },
+      enabled: { type: "boolean", default: true, description: "False: it ignores the pointer for now. Scripts change it: self.clickable.enabled = false." },
+    },
+  },
+  ui: {
+    description:
+      'A screen-space element, laid out on the screen by an anchor (it stays put when the camera moves): "button" (clickable: fires "click", its script\'s click hook, emit and goto), "panel" (a background), "text", "bar" (a meter: value / max), "slot" (a place to drop dragged things). Text fills {score}, {lives}, {deaths}, {time}, {items.<name>}, {flags.<name>}, {state.<key>} (its own state), {selected}, {pile.<name>}. The engine draws it in a calm default look; a script with draw or drawUI on the same entity draws it instead. Tests: "click:screen:x,y".',
+    fields: {
+      type: { type: "enum", values: ["button", "panel", "text", "bar", "slot"], default: "button", description: "What it is." },
+      anchor: {
+        type: "enum",
+        values: ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"],
+        default: "top-left",
+        description: 'The corner, edge or middle of the screen it hangs from; that same point of the element sits there, moved by x, y. "bottom-right" with x -16, y -16 is 16 px in from that corner.',
+      },
+      x: { type: "number", default: 0, description: "Offset from the anchor, screen px (+ right)." },
+      y: { type: "number", default: 0, description: "Offset from the anchor, screen px (+ down)." },
+      width: { type: "number", min: 1, default: 160, description: "Width in screen px." },
+      height: { type: "number", min: 1, default: 48, description: "Height in screen px." },
+      text: { type: "string", default: "", description: 'What it says, with {placeholders}: "Score {score}", "Gold {items.gold}".' },
+      value: { type: "string", default: "", description: 'bar: what it measures: "score", "lives", "time", "items.<name>", "flags.<name>", "state.<key>" or "pile.<name>".' },
+      max: { type: "number", min: 0, default: 1, description: "bar: the value that fills it." },
+      color: { type: "string", default: "", description: "Text color (a bar's fill). Empty = the engine's." },
+      background: { type: "string", default: "", description: "Fill color behind it. Empty = the engine's." },
+      size: { type: "number", min: 1, default: 20, description: "Text size in px." },
+      emit: { type: "string", default: "", description: 'button: an event fired when clicked ("deal", "endTurn"): tests count it, effects and scripts react.' },
+      goto: { type: "string", default: "", description: 'button: a scene to go to when clicked ("scenes/level-1.scene.json"), like world.goto.' },
+      enabled: { type: "boolean", default: true, description: "button: false greys it out and it can't be clicked. Scripts set self.ui.enabled." },
+      visible: { type: "boolean", default: true, description: "False hides it (and the pointer goes through)." },
+      layer: { type: "number", default: 0, description: "Higher draws on top and takes the pointer first." },
+      image: { type: "string", default: "", description: "A picture drawn to fill it (an icon, a portrait)." },
+    },
+  },
+  card: {
+    description:
+      'A playing card in the world: a face and a back, face up or down. Cards live in piles (world.deck("draw"), the pile component): a pile lays its cards out and turns them; world.deck(name).shuffle() / .draw("hand", 5) / .put(card) move them, with the world\'s seeded random, so a game deals the same way every run. Add clickable { "drag": true } to let the player drag a card onto a pile that takes it ("deal"). Assertions: "pile.hand == 5".',
+    requires: ["transform"],
+    fields: {
+      face: { type: "string", description: 'What the face shows: text ("A♠", "7", "Fireball") or an image path.' },
+      back: { type: "string", default: "#2d4a8a", description: "The back: a CSS color or an image path." },
+      up: { type: "boolean", default: true, description: "Face up. A pile with up: \"up\" or \"down\" turns its cards." },
+      suit: { type: "string", default: "", description: 'For rules: "hearts", "♠"... (♥ ♦ hearts diamonds draw red).' },
+      rank: { type: "number", default: 0, description: "For rules: 1 to 13, a cost, a power." },
+      pile: { type: "string", default: "", description: "The pile it starts in, bottom first in scene order." },
+      width: { type: "number", min: 1, default: 70, description: "Size in px." },
+      height: { type: "number", min: 1, default: 100, description: "Size in px." },
+    },
+  },
+  pile: {
+    description:
+      "Where a pile of cards lies: the bottom card at this entity's transform, each next one dx, dy further (0, 0 is a stack; 24, 0 a hand fanned out). It can turn its cards face up or down, take cards dropped on it, and shuffle at the start (seeded).",
+    requires: ["transform"],
+    fields: {
+      name: { type: "string", description: 'Its name: cards with card.pile of this name start here; world.deck("<name>").' },
+      dx: { type: "number", default: 0, description: "Each card this many px right of the one below." },
+      dy: { type: "number", default: 0, description: "Each card this many px below the one below it." },
+      up: { type: "enum", values: ["keep", "up", "down"], default: "keep", description: "Turns its cards face up or down, or leaves them." },
+      drop: { type: "boolean", default: true, description: "A dragged card dropped on it goes into it." },
+      shuffle: { type: "boolean", default: false, description: "Shuffled when the scene starts (with the world's seed)." },
+      max: { type: "number", min: 0, default: 0, description: "Most cards it takes by drop; 0 = any number." },
     },
   },
 };
@@ -588,6 +836,7 @@ export interface Platformer {
   maxSlope: number;
   stepHeight: number;
   push: number;
+  weight: number;
 }
 
 export interface Topdown {
@@ -657,7 +906,9 @@ export interface Light {
 }
 
 export interface Camera3D {
-  mode: "follow" | "orbit" | "firstPerson" | "fixed";
+  mode: "follow" | "orbit" | "firstPerson" | "thirdPerson" | "fixed";
+  /** thirdPerson: where the simulation placed it this frame (walls pull it in). */
+  pose?: import("./motion3d.ts").CameraPose;
   target: string;
   fov: number;
   distance: number;
@@ -677,7 +928,13 @@ export interface Character {
   maxSlope: number;
   stepHeight: number;
   push: number;
+  weight: number;
   faceMovement: boolean;
+  look: "none" | "pointer" | "stick";
+  turnSpeed: number;
+  pitchLimit: number;
+  invertY: boolean;
+  sensitivity: number;
 }
 
 export interface Patrol {
@@ -689,6 +946,8 @@ export interface Patrol {
 export interface Hazard {
   stompable: boolean;
   score: number;
+  /** Health taken from a player with `health`; 0 = kills outright. */
+  damage: number;
 }
 
 export interface Joint {

@@ -1,0 +1,11 @@
+{
+  "description": "Swoops in from the side on a curve and fires sparks at the ship.",
+  "components": {
+    "body": { "type": "kinematic", "width": 30, "height": 20, "sensor": true },
+    "health": { "max": 3, "score": 25 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "follow": { "speed": 130, "end": "remove" },
+    "shooter": { "projectile": "spark", "rate": 0.5, "aim": "target", "delay": 1.2 },
+    "script": { "src": "scripts/enemy.ts", "params": { "kind": "swallow" } }
+  }
+}

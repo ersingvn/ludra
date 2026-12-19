@@ -1,0 +1,9 @@
+{
+  "description": "A wing pod's shot: thinner and greener than the ship's.",
+  "components": {
+    "body": { "type": "kinematic", "width": 4, "height": 12, "sensor": true },
+    "projectile": { "speed": 700, "life": 1 },
+    "damage": { "amount": 1, "to": ["enemy"] },
+    "script": { "src": "scripts/bullet.ts", "params": { "color": "#3cf0b4", "length": 12, "width": 2 } }
+  }
+}

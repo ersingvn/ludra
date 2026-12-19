@@ -1,0 +1,10 @@
+{
+  "description": "A slow, harmless-looking barge carrying an aurora core: shoot it down and the core is yours.",
+  "components": {
+    "body": { "type": "kinematic", "width": 34, "height": 30, "sensor": true },
+    "health": { "max": 5, "score": 40, "drop": "core" },
+    "damage": { "amount": 1, "to": ["player"] },
+    "follow": { "speed": 75, "end": "remove" },
+    "script": { "src": "scripts/enemy.ts", "params": { "kind": "carrier" } }
+  }
+}

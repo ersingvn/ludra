@@ -1,0 +1,38 @@
+{
+  "tests": [
+    {
+      "name": "swinging at each grunt as it comes clears both waves without a scratch",
+      "inputs": "action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, left:2f, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s, action:3f, wait:0.25s",
+      "assert": [
+        "won == true",
+        "deaths == 0",
+        "events.waveclear == 2",
+        "alive.enemy == 0",
+        "health.hero == 5",
+        "score == 25",
+        "events.swing >= 10"
+      ]
+    },
+    {
+      "name": "standing still, the grunts wear the hero down",
+      "duration": "8s",
+      "assert": [
+        "health.hero < 5",
+        "events.hit >= 1",
+        "alive.enemy >= 1",
+        "won == false"
+      ]
+    },
+    {
+      "name": "the first grunt takes two strikes: the first knocks it back, the second finishes it",
+      "inputs": "wait:3.5s, action:3f, wait:0.3s, action:3f, wait:0.3s, action:3f",
+      "duration": "5s",
+      "assert": [
+        "events.hit == 2",
+        "events.dead == 1",
+        "health.hero == 5",
+        "score == 5"
+      ]
+    }
+  ]
+}

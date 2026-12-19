@@ -99,4 +99,17 @@ describe("review: readable", () => {
     writeFileSync(file, JSON.stringify(scene));
     assert.ok(readable().some((f) => f.code === "R_PLAYER_NOT_DRAWN"));
   });
+
+  test("in first person the player is the camera: nobody asks to see it", { skip: findBrowser() ? false : "no Chrome, Edge or Chromium installed" }, () => {
+    const game = join(workDir, "eyes");
+    assert.equal(ludra("new", game, "--template", "3d").code, 0);
+    const file = join(game, "scenes", "main.scene.json");
+    const scene = JSON.parse(readFileSync(file, "utf8"));
+    scene.entities.find((e: { id: string }) => e.id === "camera").components.camera3d = { mode: "firstPerson", smoothing: 0 };
+    delete scene.entities.find((e: { id: string }) => e.id === "player").components.mesh;
+    writeFileSync(file, JSON.stringify(scene));
+    const { out } = ludra("review", game, "--json");
+    const player = (JSON.parse(out).findings as { code: string; message: string }[]).filter((f) => f.code === "R_PLAYER_NOT_DRAWN" || f.message.startsWith("The player"));
+    assert.deepEqual(player, []);
+  });
 });

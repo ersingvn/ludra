@@ -88,7 +88,8 @@ export class ArcadePhysics implements PhysicsEngine {
       }
 
       if (e.topdown?.clampToWorld) clampToWorld(e, host);
-      if (b.grounded && !wasGrounded) host.emit({ type: "land", entity: e.id, ...feet(e) });
+      // Seen from above (no gravity) nothing lands: bumping into something isn't a landing.
+      if (b.grounded && !wasGrounded && host.gravity * (b.gravityScale ?? 1) !== 0) host.emit({ type: "land", entity: e.id, ...feet(e) });
     }
   }
 

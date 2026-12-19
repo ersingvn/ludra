@@ -2,12 +2,14 @@ import RAPIER, {
   type Collider,
   type ColliderDesc,
   type ImpulseJoint,
+  type DynamicRayCastVehicleController,
   type KinematicCharacterController,
   type RigidBody,
   type World as RapierWorld,
 } from "@dimforge/rapier3d-deterministic-compat";
 import { dmath, FIXED_DT, registerPhysics, type Body, type Entity, type PhysicsEngine, type PhysicsHost, type PhysicsSettings, type RayHit, type RayOptions } from "@ludra/core";
 import { restoreLinks, saveEngine, type SavedEngine } from "./saving.ts";
+import { createCar, driveCar, readCar } from "./vehicle3d.ts";
 
 /**
  * Ludra's 3D worlds use Rapier's own conventions: metres, +y up, right-handed (+z toward
@@ -64,6 +66,8 @@ interface Link {
   /** The velocity last read from Rapier: gameplay changing it is written back, anything else (raw API calls) is left alone. */
   v: Vec3;
   controller?: KinematicCharacterController;
+  /** A vehicle's wheels (v1.0 motion). */
+  car?: DynamicRayCastVehicleController;
   /** How far a kinematic mover moved in the last step, so players standing on it ride along. */
   d: Vec3;
   teleported: boolean;
@@ -210,6 +214,7 @@ export class Rapier3DPhysics implements PhysicsEngine {
       anchors: [],
     };
     if (player) link.controller = this.createController(entity);
+    if (entity.vehicle && b.type === "dynamic" && !player) link.car = createCar(this.world, entity, body);
     entity.joints?.forEach((_, index) => this.pendingJoints.push({ entity, index }));
     this.links.set(entity, link);
     this.byCollider.set(collider.handle, link);
@@ -225,7 +230,13 @@ export class Rapier3DPhysics implements PhysicsEngine {
     this.world = RAPIER.World.restoreSnapshot(saved.snapshot);
     this.box.world = this.world;
     old.free();
-    const { links, pendingJoints } = restoreLinks<RigidBody, Collider, ImpulseJoint, Link>(saved, host.entities, this.world, (entity) => this.createController(entity));
+    const { links, pendingJoints } = restoreLinks<RigidBody, Collider, ImpulseJoint, Link>(
+      saved,
+      host.entities,
+      this.world,
+      (entity) => this.createController(entity),
+      (entity, body) => createCar(this.world, entity, body),
+    );
     this.links.clear();
     this.byCollider.clear();
     for (const link of links) {
@@ -241,6 +252,7 @@ export class Rapier3DPhysics implements PhysicsEngine {
     this.byCollider.delete(link.collider.handle);
     this.links.delete(entity);
     if (link.controller) this.world.removeCharacterController(link.controller);
+    if (link.car) this.world.removeVehicleController(link.car);
     this.world.removeRigidBody(link.body);
     for (const anchor of link.anchors) this.world.removeRigidBody(anchor);
     this.pendingJoints = this.pendingJoints.filter((pending) => pending.entity !== entity);
@@ -368,8 +380,10 @@ export class Rapier3DPhysics implements PhysicsEngine {
       }
     }
     for (const link of this.links.values()) if (link.controller) this.moveCharacter(link, host);
+    for (const link of this.links.values()) if (link.car) driveCar(link.car, link.entity, link.collider);
 
     this.world.step(this.events);
+    for (const link of this.links.values()) if (link.car) readCar(link.car, link.entity);
 
     for (const link of this.links.values()) {
       const { entity: e, body } = link;
@@ -496,6 +510,12 @@ export class Rapier3DPhysics implements PhysicsEngine {
       b.standingOn = ground ?? b.standingOn ?? previous;
       // Keep the controller's gap above the ground. Landing can sink a hair into it, and from there
       // every step on a kinematic platform counts as blocked.
+      // Its weight on a dynamic body under it, at its feet: seesaws tip.
+      const under = b.standingOn ? this.links.get(b.standingOn) : undefined;
+      const weight = e.character?.weight ?? 1;
+      if (under && weight > 0 && under.entity.body!.type === "dynamic" && !under.controller) {
+        under.body.applyImpulseAtPoint({ x: 0, y: -collider.mass() * host.gravity * b.gravityScale * weight * FIXED_DT, z: 0 }, { x: t.x, y: feetY, z: t.z }, true);
+      }
       const gap = below ? below.timeOfImpact - FEET_PROBE : Infinity;
       if (gap < GROUND_GAP) {
         t.y += GROUND_GAP - gap;

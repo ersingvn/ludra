@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { colorDistance } from "./readability.ts";
 
 /**
@@ -52,6 +52,28 @@ export function missingFromDirection(direction: Partial<Direction>): string[] {
   if (!direction.type) missing.push('"- type:" under "## Look"');
   if ((direction.palette?.length ?? 0) < MIN_PALETTE) missing.push(`"- palette:" with at least ${MIN_PALETTE} colors under "## Look"`);
   return missing;
+}
+
+/**
+ * The template whose game.md this still is: its promise or its style, word for word (the template's
+ * {{name}} may be anything). Undefined when the game has written its own, or is a template itself.
+ */
+export function templateDirection(dir: string, templates: readonly { name: string; dir: string }[]): string | undefined {
+  const own = readDirection(dir);
+  if (!own) return undefined;
+  const here = resolve(dir).toLowerCase();
+  const words = (text: string) => text.replace(/\s+/g, " ").trim();
+  const same = (mine: string | undefined, theirs: string | undefined) => {
+    if (!mine || !theirs) return false;
+    const pattern = words(theirs).split("{{name}}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*?");
+    return new RegExp(`^${pattern}$`).test(words(mine));
+  };
+  for (const template of templates) {
+    if (here === resolve(template.dir).toLowerCase()) return undefined;
+    const theirs = readDirection(template.dir);
+    if (theirs && (same(own.promise, theirs.promise) || same(own.style, theirs.style))) return template.name;
+  }
+  return undefined;
 }
 
 export function readDirection(dir: string): Partial<Direction> | undefined {

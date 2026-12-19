@@ -1,8 +1,12 @@
+import { validateGridSettings } from "./grid.ts";
 import { ANIMATION_STATES, COMPONENT_NAMES, COMPONENTS, isComponentName, isFrameList, PARTICLE_FIELDS, type ComponentName, type FieldSpec } from "./components.ts";
 import { AUDIO_EXTENSIONS, EFFECT_FIELDS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, MODEL_EXTENSIONS, SOUND_PRESETS } from "./effects.ts";
 import { isKnownSound, validateMusic, validateSounds } from "./sound.ts";
 import { expandTilemaps } from "./tilemap.ts";
 import { dialogueGives, validateDialogue, validateStoryEntity } from "./story.ts";
+import { validateCombatEntity } from "./combat.ts";
+import { validateSpawnEntity, validateWaves } from "./spawn.ts";
+import { validateMotion } from "./motion-validate.ts";
 import { EVENT_TYPES, type Diagnostic, type SceneDef } from "./types.ts";
 
 export interface ValidationResult {
@@ -21,7 +25,7 @@ const REQUIRED_EXAMPLES: Partial<Record<ComponentName, string>> = {
  * Checks a parsed scene file. Every diagnostic names the exact JSON path and,
  * where possible, a fix an agent can apply without guessing.
  */
-export function validateScene(input: unknown): ValidationResult {
+export function validateScene(input: unknown, options: { spawnedPrefabs?: boolean } = {}): ValidationResult {
   const diagnostics: Diagnostic[] = [];
   const error = (code: string, path: string, message: string, fix?: string) =>
     diagnostics.push({ severity: "error", code, path, message, fix });
@@ -76,6 +80,10 @@ export function validateScene(input: unknown): ValidationResult {
       if (raw.world.fallLimit !== undefined && (typeof raw.world.fallLimit !== "number" || !Number.isFinite(raw.world.fallLimit))) {
         error("E_INVALID_WORLD", "world.fallLimit", `world.fallLimit must be a number (a height in metres), got ${describe(raw.world.fallLimit)}.`);
       }
+      const grace = raw.world.respawnGrace;
+      if (grace !== undefined && (typeof grace !== "number" || !Number.isFinite(grace) || grace < 0)) {
+        error("E_INVALID_WORLD", "world.respawnGrace", `world.respawnGrace must be a number of seconds (0 or more), got ${describe(grace)}.`, "Leave it out for 1 second; 0 turns it off.");
+      }
       const lives = raw.world.lives;
       if (lives !== undefined && (typeof lives !== "number" || !Number.isInteger(lives) || lives < 1)) {
         error("E_INVALID_WORLD", "world.lives", `world.lives must be a whole number of at least 1, got ${describe(lives)}.`, "Leave it out for unlimited retries.");
@@ -92,6 +100,7 @@ export function validateScene(input: unknown): ValidationResult {
   if (raw.effects !== undefined) validateEffects(raw.effects, isObject(raw.sounds) ? raw.sounds : undefined, error, warn);
   if (raw.fonts !== undefined) validateFonts(raw.fonts, error);
   if (raw.postfx !== undefined) validatePostFx(raw.postfx, error);
+  validateGridSettings(raw, error, warn);
 
   if (!Array.isArray(raw.entities)) {
     error("E_NO_ENTITIES", "entities", 'A scene needs an "entities" array.', 'Add "entities": [].');
@@ -111,6 +120,9 @@ export function validateScene(input: unknown): ValidationResult {
   /** Item names something in the scene gives (item entities, dialogue), and what goals and locks need. */
   const itemSources = new Set<string>();
   const itemNeeds: { path: string; label: string; name: string; what: string }[] = [];
+  /** Prefabs the scene names (combat and waves spawn them), when it has a prefabs table to check against. */
+  const prefabDefs = isObject(raw.prefabs) ? raw.prefabs : {};
+  const prefabNames = new Set(Object.keys(prefabDefs));
 
   raw.entities.forEach((entity: unknown, i: number) => {
     const path = `entities[${i}]`;
@@ -137,6 +149,11 @@ export function validateScene(input: unknown): ValidationResult {
     if (!isObject(components)) {
       error("E_NO_COMPONENTS", `${path}.components`, `Entity ${label} needs a "components" object.`, `Add "components": { "transform": ${REQUIRED_EXAMPLES.transform} }.`);
       return;
+    }
+    // A circle or a sphere is as tall as it is wide: its diameter is its width.
+    const round = components.body;
+    if (isObject(round) && (round.shape === "circle" || round.shape === "sphere") && round.height === undefined && typeof round.width === "number") {
+      components.body = { ...round, height: round.width };
     }
 
     for (const [name, value] of Object.entries(components)) {
@@ -169,7 +186,8 @@ export function validateScene(input: unknown): ValidationResult {
         error("E_COMPONENT_NOT_OBJECT", componentPath, `Component "${name}" on entity ${label} must be an object.`, `Use "${name}": {}.`);
         continue;
       }
-      validateFields(COMPONENTS[name].fields, value, componentPath, name, ` on entity ${label}`, error, warn);
+      // shooter.aim is a word or a number of degrees: checked with the combat rules.
+      validateFields(COMPONENTS[name].fields, value, componentPath, name, ` on entity ${label}`, error, warn, name === "shooter" ? ["aim"] : []);
     }
 
     for (const name of Object.keys(components)) {
@@ -386,14 +404,30 @@ export function validateScene(input: unknown): ValidationResult {
     if (isObject(components.hazard) && components.hazard.stompable === true) availableScore += numberOr(components.hazard.score, 0);
     if (isObject(components.goal)) goals.push({ path: `${path}.components.goal.requireScore`, label, requireScore: numberOr(components.goal.requireScore, 0) });
     validateStoryEntity(components, path, label, error, warn, itemSources, itemNeeds);
+    validateCombatEntity(components, path, label, prefabNames, error, warn);
+    validateSpawnEntity(components, path, label, prefabNames, prefabDefs, error, warn);
 
     if ("platformer" in components || "topdown" in components || "character" in components) hasPlayer = true;
+    if (("vehicle" in components && !("driver" in components)) || "flight" in components) hasPlayer = true;
+    // The pointer plays these: clicking, dragging, buttons.
+    if ("clickable" in components || "ui" in components) hasPlayer = true;
+    if (isObject(components.gridMove) && components.gridMove.player === true) hasPlayer = true;
+    // A rhythm game's beat judges the key presses; a turret or a sword on "action" fires on the player's key.
+    if ("beat" in components) hasPlayer = true;
+    for (const name of ["shooter", "melee"]) {
+      const trigger = isObject(components[name]) ? components[name].trigger : undefined;
+      if (trigger === "action" || trigger === "jump") hasPlayer = true;
+    }
+    if (isObject(components.gridMove) && "body" in components) {
+      warn("W_GRIDMOVE_BODY", `${path}.components.body`, `Entity ${label} moves on the grid (gridMove) and has a body: physics would move it too.`, "Remove the body and give it a sprite: gridMove does the moving, and its walls are other things' bodies.");
+    }
     // Only bodies that gravity actually pulls down need something to stand on.
-    const falls = body && bodyType === "dynamic" && !("topdown" in components) && body.gravityScale !== 0;
+    const falls = body && bodyType === "dynamic" && !("topdown" in components) && !(!is3D && "vehicle" in components) && body.gravityScale !== 0;
     if (falls && worldGravity !== 0) hasDynamic = true;
     if (body && bodyType !== "dynamic" && body.sensor !== true) hasSolid = true;
   });
 
+  validateMotion(raw.entities, is3D, error, warn);
   if (hasDynamic && !hasSolid) {
     warn(
       "W_NOTHING_TO_STAND_ON",
@@ -426,11 +460,52 @@ export function validateScene(input: unknown): ValidationResult {
       `Fine if an earlier scene gives it (items carry over) or a script calls world.items.add("${need.name}"). Otherwise add an entity with "item": { "name": "${need.name}" }.`,
     );
   }
+  if (raw.waves !== undefined) validateWaves(raw.waves, prefabNames, prefabDefs, new Set(ids.keys()), error, warn);
+  if (options.spawnedPrefabs !== false) validateSpawnedPrefabs(raw, prefabDefs, is3D, error, warn);
   if (!hasPlayer) {
     warn("W_NO_PLAYER", "entities", is3D ? 'No entity has a "character" component, so nothing responds to input (fine if scripts read input).' : 'No entity has a "platformer" or "topdown" component, so nothing responds to input (fine if scripts read input).');
   }
 
   return result();
+}
+
+/**
+ * Prefabs that combat and waves spawn are never placed in the scene, so check them here as an entity
+ * of their own would be: a broken bullet should fail `ludra check`, not the game at its first shot.
+ */
+function validateSpawnedPrefabs(raw: Record<string, unknown>, prefabDefs: Record<string, unknown>, is3D: boolean, error: Report, warn: Report): void {
+  const named = new Set<string>();
+  const add = (name: unknown) => typeof name === "string" && name !== "" && isObject(prefabDefs[name]) && named.add(name);
+  const scan = (c: unknown) => {
+    if (!isObject(c)) return;
+    if (isObject(c.shooter)) add(c.shooter.projectile);
+    if (isObject(c.spawner)) add(c.spawner.prefab);
+    if (isObject(c.health)) add(c.health.drop);
+  };
+  if (Array.isArray(raw.entities)) for (const e of raw.entities) if (isObject(e)) scan(e.components);
+  if (Array.isArray(raw.waves)) for (const w of raw.waves) if (isObject(w) && Array.isArray(w.spawn)) for (const g of w.spawn) if (isObject(g)) add(g.prefab);
+  // What spawned things spawn in turn (a boss's bullets, a nest's eggs).
+  for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
+  for (const name of [...named]) scan((prefabDefs[name] as Record<string, unknown>).components);
+  // The scene's tracks, so a prefab can follow one by name ("follow": { "path": "lane" }).
+  const tracks = Array.isArray(raw.entities) ? raw.entities.filter((e) => isObject(e) && isObject(e.components) && isObject(e.components.track)) : [];
+  for (const name of named) {
+    const components = (prefabDefs[name] as Record<string, unknown>).components;
+    if (!isObject(components)) continue;
+    const inner = validateScene({
+      ...(is3D ? { world: { dimensions: 3 } } : {}),
+      prefabs: prefabDefs,
+      entities: [{ id: name, components: { transform: is3D ? { x: 0, y: 0, z: 0 } : { x: 0, y: 0 }, ...components } }, ...tracks],
+    }, { spawnedPrefabs: false });
+    for (const d of inner.diagnostics) {
+      if (["W_NO_PLAYER", "W_NOTHING_TO_STAND_ON", "E_GOAL_UNREACHABLE", "W_FOLLOW_NOWHERE"].includes(d.code)) continue;
+      // Problems with other prefabs are reported where they are named.
+      if (d.path.startsWith("prefabs") || !d.path.startsWith("entities[0]")) continue;
+      const path = d.path.replace("entities[0]", `prefabs.${name}`);
+      const message = d.message.replaceAll(`entity "${name}"`, `prefab "${name}"`);
+      (d.severity === "error" ? error : warn)(d.code, path, message, d.fix);
+    }
+  }
 }
 
 /** Body fields that only rapier physics reads. */
@@ -513,7 +588,7 @@ function validateDimensions(components: Record<string, unknown>, path: string, l
     error("E_SHAPE_POINTS", `${path}.components.body.points`, `2D points on entity ${label} are [x, y] in px.`, 'Use e.g. [[-40, 20], [40, 20], [0, -20]].');
   }
 }
-const RAPIER_PLATFORMER_FIELDS = ["maxSlope", "stepHeight", "push"] as const;
+const RAPIER_PLATFORMER_FIELDS = ["maxSlope", "stepHeight", "push", "weight"] as const;
 
 /** Components that only work on sensor bodies, and what goes wrong otherwise. */
 const SENSOR_COMPONENTS: [ComponentName, string][] = [
@@ -773,6 +848,11 @@ function checkField(spec: FieldSpec, value: unknown): string | undefined {
       return isObject(value) && Object.entries(value).every(([k, v]) => ["x", "y", "z"].includes(k) && typeof v === "number" && Number.isFinite(v))
         ? undefined
         : `must be degrees: a number in 2D, or { "x": 0, "y": 45, "z": 0 } in 3D, got ${describe(value)}.`;
+    case "path":
+      if (typeof value === "string") return undefined;
+      return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
+        ? undefined
+        : `must be a track's id or a list of points like [[100, 200], [400, 200]], got ${describe(value)}.`;
     case "points":
       return Array.isArray(value) && value.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((n) => typeof n === "number" && Number.isFinite(n)))
         ? undefined

@@ -212,3 +212,38 @@ describe("prefabs", () => {
     assert.throws(() => run(spawner("scripts/typo.ts"), "", 0.1, scripts), /prefab "slimee" does not exist\. Prefabs: slime/);
   });
 });
+
+describe("check false errors (v1.0 fix E)", () => {
+  test("a spawned prefab may follow the scene's track by name", () => {
+    const { diagnostics } = validateScene({
+      world: { gravity: 0 },
+      prefabs: { beetle: { components: { body: { type: "kinematic", width: 10, height: 10 }, follow: { path: "lane" } } } },
+      waves: [{ spawn: [{ prefab: "beetle", count: 1, path: "lane" }] }],
+      entities: [{ id: "lane", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [100, 0]], laps: 0, loop: false } } }],
+    });
+    assert.ok(!diagnostics.some((d) => d.code === "E_FOLLOW_PATH"), JSON.stringify(diagnostics));
+    const wrong = validateScene({
+      world: { gravity: 0 },
+      prefabs: { beetle: { components: { body: { type: "kinematic", width: 10, height: 10 }, follow: { path: "nowhere" } } } },
+      waves: [{ spawn: [{ prefab: "beetle", count: 1, path: "lane" }] }],
+      entities: [{ id: "lane", components: { transform: { x: 0, y: 0 }, track: { points: [[0, 0], [100, 0]], laps: 0, loop: false } } }],
+    });
+    assert.ok(wrong.diagnostics.some((d) => d.code === "E_FOLLOW_PATH" && d.path.startsWith("prefabs.beetle")));
+  });
+
+  test("a sphere or circle body needs no height: its diameter is its width", () => {
+    const sphere = validateScene({ world: { dimensions: 3 }, entities: [{ id: "ball", components: { transform: { x: 0, y: 0, z: 0 }, body: { type: "dynamic", shape: "sphere", width: 1 } } }] });
+    assert.deepEqual(sphere.diagnostics.filter((d) => d.severity === "error"), []);
+    assert.equal(sphere.scene!.entities[0]!.components.body!.height, 1);
+    const circle = validateScene({ world: { physics: "rapier" }, entities: [{ id: "ball", components: { transform: { x: 0, y: 0 }, body: { type: "dynamic", shape: "circle", width: 30 } } }] });
+    assert.deepEqual(circle.diagnostics.filter((d) => d.severity === "error"), []);
+  });
+
+  test("W_NO_PLAYER isn't said of a rhythm game or a turret on the action key", () => {
+    const noPlayer = (components: Record<string, unknown>) => validateScene({ entities: [{ id: "x", components: { transform: { x: 0, y: 0 }, ...components } }] }).diagnostics.some((d) => d.code === "W_NO_PLAYER");
+    assert.equal(noPlayer({ beat: { bpm: 120 } }), false);
+    assert.equal(noPlayer({ shooter: { projectile: "", hitscan: true, trigger: "action" } }), false);
+    assert.equal(noPlayer({ sprite: { width: 10, height: 10 } }), true);
+  });
+});
+

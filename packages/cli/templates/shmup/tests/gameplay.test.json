@@ -1,0 +1,91 @@
+{
+  "tests": [
+    {
+      "name": "holding fire and weaving, the lancer clears all four waves and downs the Warden",
+      "inputs": "action:60f, up+left+action:6f, left+action:12f, action:132f, right+action:30f, action:828f, left+action:48f, action:132f, left+action:6f, action:24f, right+action:6f, action:6f, right+action:18f, action:12f, right+action:6f, action:6f, right+action:12f, action:108f, down+action:6f, action:6f, down+action:6f, action:108f, down+action:6f, up+right+action:6f, action:60f, up+action:12f, action:30f, up+action:6f, action:102f, left+action:6f, action:60f, down+left+action:6f, left+action:12f, action:18f, left+action:6f, action:18f, left+action:6f, action:12f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, action:930f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:144f, left+action:6f, action:18f, left+action:6f, action:156f, right+action:6f, action:138f, left+action:6f, action:18f, left+action:6f, action:78f, right+action:6f, action:12f, right+action:6f, action:12f, right+action:6f, action:90f, left+action:6f, action:12f, left+action:6f, action:192f, down+action:6f, action:6f, down+left+action:6f, action:60f, up+right+action:6f, action:24f, up+right+action:6f, action:6f, up+action:6f",
+      "duration": "70s",
+      "assert": [
+        "won == true",
+        "deaths == 0",
+        "events.waveclear == 4",
+        "alive.enemy == 0",
+        "health.ship >= 1",
+        "events.phase == 2",
+        "wave == 4"
+      ]
+    },
+    {
+      "name": "without firing, the ship takes hits and blinks between them, and nothing it meets dies",
+      "duration": "22.5s",
+      "assert": [
+        "health.ship == 1",
+        "events.hit == 2",
+        "deaths == 0",
+        "events.dead == 0",
+        "won == false"
+      ]
+    },
+    {
+      "name": "shooting the carrier drops an aurora core that flies to the ship and brings a wing pod",
+      "inputs": "action:12s",
+      "assert": [
+        "events.pickup == 1",
+        "events.powerup == 1",
+        "ship.state.pods == 1",
+        "pod-left.y > 500",
+        "pod-right.y < 0"
+      ]
+    },
+    {
+      "name": "wave 1 (Darts) is cleared",
+      "inputs": "action:60f, up+left+action:6f, left+action:12f, action:132f, right+action:30f, action:828f, left+action:48f, action:132f, left+action:6f, action:24f, right+action:6f, action:6f, right+action:18f, action:12f, right+action:6f, action:6f, right+action:12f, action:108f, down+action:6f, action:6f, down+action:6f, action:108f, down+action:6f, up+right+action:6f, action:60f, up+action:12f, action:30f, up+action:6f, action:102f, left+action:6f, action:60f, down+left+action:6f, left+action:12f, action:18f, left+action:6f, action:18f, left+action:6f, action:12f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, action:930f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:144f, left+action:6f, action:18f, left+action:6f, action:156f, right+action:6f, action:138f, left+action:6f, action:18f, left+action:6f, action:78f, right+action:6f, action:12f, right+action:6f, action:12f, right+action:6f, action:90f, left+action:6f, action:12f, left+action:6f, action:192f, down+action:6f, action:6f, down+left+action:6f, action:60f, up+right+action:6f, action:24f, up+right+action:6f, action:6f, up+action:6f",
+      "duration": "17s",
+      "assert": [
+        "events.waveclear >= 1",
+        "alive.enemy == 0",
+        "deaths == 0",
+        "wave == 1"
+      ]
+    },
+    {
+      "name": "wave 2 (Swallows) is cleared",
+      "inputs": "action:60f, up+left+action:6f, left+action:12f, action:132f, right+action:30f, action:828f, left+action:48f, action:132f, left+action:6f, action:24f, right+action:6f, action:6f, right+action:18f, action:12f, right+action:6f, action:6f, right+action:12f, action:108f, down+action:6f, action:6f, down+action:6f, action:108f, down+action:6f, up+right+action:6f, action:60f, up+action:12f, action:30f, up+action:6f, action:102f, left+action:6f, action:60f, down+left+action:6f, left+action:12f, action:18f, left+action:6f, action:18f, left+action:6f, action:12f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, action:930f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:144f, left+action:6f, action:18f, left+action:6f, action:156f, right+action:6f, action:138f, left+action:6f, action:18f, left+action:6f, action:78f, right+action:6f, action:12f, right+action:6f, action:12f, right+action:6f, action:90f, left+action:6f, action:12f, left+action:6f, action:192f, down+action:6f, action:6f, down+left+action:6f, action:60f, up+right+action:6f, action:24f, up+right+action:6f, action:6f, up+action:6f",
+      "duration": "26s",
+      "assert": [
+        "events.waveclear >= 2",
+        "alive.enemy == 0",
+        "deaths == 0",
+        "wave == 2"
+      ]
+    },
+    {
+      "name": "wave 3 (Lanterns) is cleared",
+      "inputs": "action:60f, up+left+action:6f, left+action:12f, action:132f, right+action:30f, action:828f, left+action:48f, action:132f, left+action:6f, action:24f, right+action:6f, action:6f, right+action:18f, action:12f, right+action:6f, action:6f, right+action:12f, action:108f, down+action:6f, action:6f, down+action:6f, action:108f, down+action:6f, up+right+action:6f, action:60f, up+action:12f, action:30f, up+action:6f, action:102f, left+action:6f, action:60f, down+left+action:6f, left+action:12f, action:18f, left+action:6f, action:18f, left+action:6f, action:12f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, action:930f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:144f, left+action:6f, action:18f, left+action:6f, action:156f, right+action:6f, action:138f, left+action:6f, action:18f, left+action:6f, action:78f, right+action:6f, action:12f, right+action:6f, action:12f, right+action:6f, action:90f, left+action:6f, action:12f, left+action:6f, action:192f, down+action:6f, action:6f, down+left+action:6f, action:60f, up+right+action:6f, action:24f, up+right+action:6f, action:6f, up+action:6f",
+      "duration": "45.5s",
+      "assert": [
+        "events.waveclear >= 3",
+        "alive.enemy == 0",
+        "deaths == 0",
+        "wave == 3"
+      ]
+    },
+    {
+      "name": "wave 4: the Warden swaps cannons at two thirds and one third of its health, then falls",
+      "inputs": "action:60f, up+left+action:6f, left+action:12f, action:132f, right+action:30f, action:828f, left+action:48f, action:132f, left+action:6f, action:24f, right+action:6f, action:6f, right+action:18f, action:12f, right+action:6f, action:6f, right+action:12f, action:108f, down+action:6f, action:6f, down+action:6f, action:108f, down+action:6f, up+right+action:6f, action:60f, up+action:12f, action:30f, up+action:6f, action:102f, left+action:6f, action:60f, down+left+action:6f, left+action:12f, action:18f, left+action:6f, action:18f, left+action:6f, action:12f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, left+action:12f, action:6f, right+action:12f, action:930f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:18f, right+action:6f, action:144f, left+action:6f, action:18f, left+action:6f, action:156f, right+action:6f, action:138f, left+action:6f, action:18f, left+action:6f, action:78f, right+action:6f, action:12f, right+action:6f, action:12f, right+action:6f, action:90f, left+action:6f, action:12f, left+action:6f, action:192f, down+action:6f, action:6f, down+left+action:6f, action:60f, up+right+action:6f, action:24f, up+right+action:6f, action:6f, up+action:6f",
+      "duration": "70s",
+      "assert": [
+        "events.phase == 2",
+        "events.waveclear >= 4",
+        "alive.enemy == 0",
+        "won == true",
+        "cannon-bloom.y < 0 at 45s",
+        "cannon-bloom.state.active == true at 53s",
+        "cannon-spiral.state.active == true at 60s",
+        "cannon-bloom.state.active == false at 60s",
+        "cannon-storm.state.active == true at 66s",
+        "cannon-fan.state.active == true at 66s",
+        "cannon-storm.y < 0 at 69s"
+      ]
+    }
+  ]
+}

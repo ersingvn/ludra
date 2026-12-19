@@ -30,12 +30,13 @@ import {
   type Script,
   type ScriptContext,
   type ScriptEntity,
+  type ScriptEvent,
   type ScriptInput,
   type ScriptModules,
   type ScriptWorld,
   type SpawnDef,
 } from "./script.ts";
-import { atan2, cos, sin } from "./dmath.ts";
+import { asin, atan, atan2, cos, sin } from "./dmath.ts";
 import {
   addItem,
   applyEffects,
@@ -53,8 +54,77 @@ import {
   type Talking,
 } from "./story.ts";
 import { buildGrid, findPath, type NavGrid } from "./nav.ts";
+import {
+  aliveByTeam,
+  applyDamage,
+  combatAfterPhysics,
+  combatBeforePhysics,
+  createCombat,
+  heal,
+  knocked,
+  restoreHealth,
+  teamOf,
+  type CombatEvent,
+  type CombatHost,
+  type DamageState,
+  type Facing,
+  type HealthState,
+  type MeleeState,
+  type ProjectileState,
+  type ShooterState,
+} from "./combat.ts";
+import { copyWaves, createSpawn, createWaves, currentWave, spawnBeforePhysics, updateWaves, type SpawnerState, type WaveDef, type WavesState } from "./spawn.ts";
+import { crashed, fly, lookAndWalk, newFlightState, thirdPersonPose, viewOf, type Flight, type FlightState } from "./motion3d.ts";
+import { beatView, newBeatState, updateBeat, type Beat, type BeatState, type BeatEvent } from "./beat.ts";
+import { raceView, updateFollowers, updateTracks, type FollowState, type TrackState } from "./track.ts";
+import { driveVehicle2D, driverControl, keyControl, newVehicleState, NO_CONTROL, steerVehicle3D, VEHICLE_3D, type Driver, type Vehicle, type VehicleEvent, type VehicleState } from "./vehicle.ts";
 import { createPhysics, physicsEngineName } from "./engines.ts";
-import type { CameraZone } from "./camera.ts";
+import { cameraGoal, type CameraZone } from "./camera.ts";
+import { pointerOf, type PointerInput } from "./input.ts";
+import {
+  cloneInteraction,
+  fillText,
+  layoutPiles,
+  moveCard,
+  newInteraction,
+  pileOf,
+  pointerTarget,
+  select,
+  setUpPiles,
+  shuffle,
+  updateInteraction,
+  type Card,
+  type Clickable,
+  type InteractionHost,
+  type InteractionState,
+  type Pile,
+  type UIElement,
+} from "./ui.ts";
+import {
+  cellAt,
+  cellCenter,
+  endTurn,
+  fall,
+  findMatches,
+  freeCell,
+  fullRows,
+  isWall,
+  moversAt,
+  newGridState,
+  placeMover,
+  resolveGrid,
+  resolveTurns,
+  scriptedStep,
+  swap,
+  undo,
+  updateGrid,
+  type GridDef,
+  type GridHost,
+  type GridMove,
+  type GridMoveState,
+  type GridState,
+  type TurnsDef,
+} from "./grid.ts";
 import { advanceTween, createTween, startTween, type Tween, type TweenState } from "./tween.ts";
 import { at, feet, type PhysicsEngine, type PhysicsHost } from "./physics.ts";
 import { FIXED_DT } from "./time.ts";
@@ -98,6 +168,8 @@ export interface ChaseState extends Chase {
 }
 
 export interface CharacterState extends Character {
+  /** Degrees it looks up (+) or down (-), with `look`. Its turn is rotation y. */
+  pitch: number;
   coyoteTimer: number;
   jumping: boolean;
   bufferTimer: number;
@@ -106,6 +178,8 @@ export interface CharacterState extends Character {
 export interface ScriptState extends ScriptComponent {
   module: Script;
   started: boolean;
+  /** How many of world.events its update hooks have been shown (ctx.events). */
+  seen: number;
   /** Ids of entities touched last frame, so `touch` fires only when touching starts. */
   touching: Set<string>;
 }
@@ -126,6 +200,8 @@ export interface Entity {
   topdown?: Topdown;
   /** Where a player respawns after dying. */
   spawn?: { x: number; y: number; z: number };
+  /** Frames left of a player's respawn grace: hazards, hunters and hits leave it alone, and it blinks. */
+  grace?: number;
   collectible?: Collectible;
   patrol?: PatrolState;
   chase?: ChaseState;
@@ -149,6 +225,37 @@ export interface Entity {
   camera3d?: Camera3D;
   /** Tweens declared on the entity or started by its scripts. */
   tweens?: TweenState[];
+  /** Combat (combat.ts): what it can take, deal, fire and swing, and which way it faces. */
+  health?: HealthState;
+  damage?: DamageState;
+  projectile?: ProjectileState;
+  shooter?: ShooterState;
+  melee?: MeleeState;
+  facing?: Facing;
+  /** Spawning (spawn.ts). */
+  spawner?: SpawnerState;
+  /** A car: the player's, or a driver's (v1.0 motion). */
+  vehicle?: VehicleState;
+  driver?: Driver;
+  /** A race track or a path, with its racers' progress. */
+  track?: TrackState;
+  /** Walking along a track's points. */
+  follow?: FollowState;
+  /** The scene's beat clock and rhythm chart. */
+  beat?: BeatState;
+  /** A plane or a ship the player flies. */
+  flight?: FlightState;
+  /** The pointer can click, drag or select it. */
+  clickable?: Clickable;
+  /** A screen-space element: button, panel, text, bar or slot. */
+  ui?: UIElement;
+  card?: Card;
+  /** Where a pile of cards lies. */
+  pile?: Pile;
+  /** Moves a cell at a time on the scene's grid. */
+  gridMove?: GridMoveState;
+  /** A cell that wants a pushable mover on it (sokoban). */
+  gridTarget?: Record<string, never>;
 }
 
 /** `x`/`y` is where it happened, e.g. the coin's position for "collect" or the feet for "land". */
@@ -186,8 +293,45 @@ export type GameEvent = { frame: number; time: number; x: number; y: number; z?:
   | { type: "choose"; entity: string; line: number; choice: number; text: string }
   /** A conversation ended. */
   | { type: "endtalk"; entity: string }
+  /** A racer passed a track's gate (`gate` is its point index). */
+  | { type: "gate"; entity: string; track: string; gate: number }
+  /** A racer finished a lap: `lap` laps done, `lapTime` in seconds, `best` when it is its fastest. */
+  | { type: "lap"; entity: string; track: string; lap: number; lapTime: number; best: boolean }
+  /** A racer finished the race in `place`, `raceTime` seconds in all. */
+  | { type: "finish"; entity: string; track: string; place: number; raceTime: number }
+  /** A vehicle boosted: "boost" (jump) or "drift" (a long drift's mini-turbo). */
+  | { type: "boost"; entity: string; kind: "boost" | "drift" }
+  /** A follower reached the end of its path. */
+  | { type: "arrive"; entity: string; path: string }
+  /** A new whole beat of the scene's beat clock (`beat` is its number from 0). */
+  | { type: "beat"; entity: string; beat: number }
+  /** A chart note was judged: `judge` perfect, good or miss; `offset` seconds late (negative: early); `note` its index. */
+  | { type: "note"; entity: string; lane: string; judge: "perfect" | "good" | "miss"; offset: number; note: number }
+  /** The pointer clicked a clickable or a ui button (pressed and let go on it). */
+  | { type: "click"; entity: string }
+  /** The pointer came over a clickable or a ui element. */
+  | { type: "hover"; entity: string }
+  /** A drag began / ended. `on` is what it was let go over (null for nothing), `pile` the pile that took it. */
+  | { type: "drag"; entity: string }
+  | { type: "drop"; entity: string; on: string | null; pile?: string }
+  /** The selection changed (`ids`, in order); `entity` is the first, or "" for none. */
+  | { type: "select"; entity: string; ids: string[] }
+  /** A click on the ground with something selected: "go there". */
+  | { type: "command"; entity: string; ids: string[] }
+  /** A card went from one pile to another (`from` null when it was in none). */
+  | { type: "deal"; entity: string; from: string | null; to: string }
+  /** A gridMove went to a cell; something was pushed (`by` pushed it); a mover was stopped by a solid one (`other`). */
+  | { type: "move"; entity: string; col: number; row: number }
+  | { type: "push"; entity: string; by: string; col: number; row: number }
+  | { type: "bump"; entity: string; other: string }
+  /** world.undo() or the undo key took a move back (`moves`: the count now). */
+  | { type: "undo"; entity: string; moves: number }
+  /** A new turn began (scene `turns`). */
+  | { type: "turn"; entity: string; turn: number }
   /** Fired by a script with world.emit(name, data). */
   | { type: "custom"; name: string; entity: string; data?: unknown }
+  /** hit, dead, shoot, swing, spawn, wave, waveclear: see combat.ts. */
+  | CombatEvent
 );
 
 type EventPayload = GameEvent extends infer E ? (E extends GameEvent ? Omit<E, "frame" | "time"> : never) : never;
@@ -208,6 +352,8 @@ export interface EntitySnapshot {
   rotationY?: number;
   /** Present when a script stored data on the entity. */
   state?: Record<string, unknown>;
+  /** Health left, when it has a "health" component. */
+  health?: number;
 }
 
 export interface WorldOptions {
@@ -221,6 +367,26 @@ export interface WorldOptions {
   progress?: { exists: boolean; scene?: string };
   /** Start every player at this checkpoint (an entity id), as if it had just been reached: Continue does this. */
   checkpoint?: string;
+  /** The canvas size in px, to turn screen points into world points (the pointer, `ui`). Defaults to 960 x 540. */
+  view?: { width: number; height: number };
+}
+
+/** The pointer (mouse, touch or pen) as the simulation sees it this frame. See `World.pointer`. */
+export interface PointerState {
+  /** Where it is in the world (px). */
+  x: number;
+  y: number;
+  /** Where it is on the screen (canvas px, as `ui` is laid out). */
+  sx: number;
+  sy: number;
+  down: boolean;
+  /** Went down / up this frame. */
+  pressed: boolean;
+  released: boolean;
+  /** The id of the entity under it: a `ui` element first, then a `clickable`, then the smallest thing there. */
+  over: string | undefined;
+  /** False until a host or input script has said where the pointer is. */
+  present: boolean;
 }
 
 export interface WorldSnapshot {
@@ -237,6 +403,22 @@ export interface WorldSnapshot {
   flags?: Record<string, Flag>;
   /** Who the player is talking to, when a conversation is open. */
   talking?: string;
+  /** Living things with health, by team. Present while anything has health. */
+  alive?: Record<string, number>;
+  /** The wave under way (from 1; 0 before the first), when the scene has waves. */
+  wave?: number;
+  /** The race on the scene's track, when there is one: each racer's lap, place and best lap. */
+  race?: Record<string, { lap: number; place: number; best: number; finished: boolean }>;
+  /** The rhythm chart's tally, when the scene has a beat with notes. */
+  notes?: { perfect: number; good: number; miss: number; combo: number; maxCombo: number; hit: number; total: number };
+  /** Where the pointer is, once there is one. */
+  pointer?: { x: number; y: number; down: boolean; over?: string };
+  /** Card piles (card ids, bottom first) in a scene with cards, and the selection while something is selected. */
+  piles?: Record<string, string[]>;
+  selected?: string[];
+  /** Grid games: moves made, and turns played when the scene has turns. */
+  moves?: number;
+  turn?: number;
   entities: Record<string, EntitySnapshot>;
 }
 
@@ -270,6 +452,8 @@ const TOUCH_MARGIN = 1;
 const EPSILON = 1e-4;
 
 const SAVED = Symbol("saved");
+/** Built-in since v1.0 (combat), so scripts written before may still emit them as their own events. */
+const COMBAT_EVENT_NAMES: ReadonlySet<string> = new Set(["hit", "dead", "shoot", "swing", "spawn", "wave", "waveclear"]);
 /** What the player's controls get while a conversation has the keys. */
 const NO_INPUT: ReadonlySet<Action> = new Set();
 
@@ -298,6 +482,11 @@ export interface WorldSave {
     flags: Record<string, Flag>;
     conversation: Conversation | undefined;
     lockTouching: string[];
+    waves: WavesState | undefined;
+    pointer: PointerState;
+    pointerInput: PointerInput | undefined;
+    interaction: InteractionState;
+    gridState: GridState;
   };
 }
 
@@ -343,6 +532,9 @@ function cloneEntities(entities: readonly Entity[]): Entity[] {
  * and contains no randomness or wall-clock time, so the same scene and inputs
  * always produce the same result.
  */
+/** world.math: trigonometry with the same bits on every machine, for game logic in scripts. */
+const SCRIPT_MATH = Object.freeze({ sin, cos, atan2, atan, asin });
+
 export class World {
   /** 2, or 3 for a 3D world (metres, +y up, Rapier 3D). */
   readonly dimensions: 2 | 3;
@@ -371,6 +563,8 @@ export class World {
   progress: { exists: boolean; scene: string | undefined; resume: boolean };
   /** False when the scene opts out of saving (`"world": { "save": false }`). */
   readonly saves: boolean;
+  /** Frames a respawned player can't be hurt for (world.respawnGrace). */
+  readonly respawnGrace: number;
   /** What the player carries: item name → count. Carried to the next scene. Scripts use world.items. */
   readonly items: Record<string, number> = {};
   /** Story state: flag name → value. Carried to the next scene. */
@@ -379,6 +573,18 @@ export class World {
   private conversation: Conversation | undefined;
   /** player>lock pairs touching last frame, so "locked" fires once per touch. */
   private lockTouching = new Set<string>();
+  /** The canvas size, for screen points. */
+  readonly view: { width: number; height: number };
+  /** The pointer this frame. Read-only outside the world: hosts move it through the input they step on. */
+  readonly pointer: PointerState = { x: 0, y: 0, sx: 0, sy: 0, down: false, pressed: false, released: false, over: undefined, present: false };
+  /** The pointer as the input last gave it, so a point given on the screen stays there as the camera moves. */
+  private pointerInput: PointerInput | undefined;
+  /** Clicks, drags, the selection and card piles (see ui.ts). Read it; change it through the script API. */
+  interaction: InteractionState = newInteraction();
+  /** The scene's grid, when it has one (or has gridMove things), its turns, and moves, turn and undo history. */
+  gridDef: GridDef | undefined;
+  readonly turns: TurnsDef | undefined;
+  gridState: GridState = newGridState();
   private readonly prefabs: Record<string, { components: Record<string, Record<string, unknown>> }>;
   private readonly reached = new Set<string>();
   /** Moves bodies; gameplay below only talks to it through velocities, grounded and overlaps. */
@@ -401,6 +607,14 @@ export class World {
   private current: { entity: Entity; hook: string } | undefined;
   /** True while a draw hook runs: the game can't be changed then. */
   private drawing = false;
+  /** The scene's waves (spawn.ts). */
+  readonly waveDefs: readonly WaveDef[];
+  private waves: WavesState | undefined;
+  private combat: CombatHost | undefined;
+  /** Prefabs combat has spawned, already checked: a bullet hell spawns hundreds a second. Not game state. */
+  private readonly checkedPrefabs = new Map<string, Record<string, Record<string, unknown>>>();
+  /** The tempo of the scene's generated music, for a beat that follows it. */
+  private musicTempo: number | undefined;
 
   constructor(scene: SceneDef, options: WorldOptions = {}) {
     this.dimensions = scene.world?.dimensions ?? 2;
@@ -410,12 +624,16 @@ export class World {
     this.gravity = scene.world?.gravity ?? (this.dimensions === 3 ? DEFAULT_GRAVITY_3D : DEFAULT_GRAVITY);
     this.background = scene.world?.background ?? "#1d2333";
     this.seed = scene.world?.seed ?? 1;
+    this.view = options.view ?? { width: 960, height: 540 };
+    this.turns = resolveTurns(scene.turns);
+    if (scene.grid || scene.turns || scene.entities.some((e) => e.components.gridMove)) this.gridDef = resolveGrid(scene.grid, this);
     this.scripts = options.scripts;
     this.prefabs = scene.prefabs ?? {};
     this.score = options.carry?.score ?? 0;
     this.deaths = options.carry?.deaths ?? 0;
     this.lives = options.carry?.lives ?? scene.world?.lives;
     this.saves = scene.world?.save !== false;
+    this.respawnGrace = Math.round((scene.world?.respawnGrace ?? 1) / FIXED_DT);
     this.progress = { exists: this.saves && (options.progress?.exists ?? false), scene: options.progress?.scene, resume: false };
     Object.assign(this.items, options.carry?.items);
     Object.assign(this.flags, options.carry?.flags);
@@ -430,8 +648,12 @@ export class World {
       gravity: this.gravity,
       emit: (event) => this.emit(event),
     };
+    this.waveDefs = scene.waves ?? [];
+    this.waves = createWaves(scene.waves);
+    this.musicTempo = typeof scene.music === "object" && scene.music !== null && scene.music.src === undefined ? (scene.music.tempo ?? 110) : undefined;
     this.entities = [];
     for (const def of scene.entities) this.entities.push(this.createEntity(def));
+    if (this.entities.some((e) => e.card || e.pile)) setUpPiles(this.entities, this.interaction, () => this.random());
     if (options.checkpoint !== undefined) this.startAtCheckpoint(options.checkpoint);
   }
 
@@ -482,20 +704,50 @@ export class World {
     let pressed: ReadonlySet<Action> = new Set([...input].filter((action) => !this.previousInput.has(action)));
     this.previousInput = new Set(input);
     this.frame++;
+    for (const e of this.entities) if (e.grace) e.grace--;
+    // The scene's own start hooks run before anything else on the first frame: a click on frame 0 lands on
+    // the cards they deal and the buttons they place.
+    if (this.frame === 1) this.startScripts(input, pressed);
+    this.updatePointer(input);
+    if (this.over) {
+      // Won or lost, buttons still answer: "Play again", "Next level", "Menu".
+      if (this.exit === undefined) updateInteraction(this.interactionHost(), true);
+      return;
+    }
+    updateInteraction(this.interactionHost());
     if (this.over) return;
 
     // While talking the player stands still: the keys are the conversation's.
     if (this.updateDialogue(pressed)) input = pressed = NO_INPUT;
     this.updatePlatformers(input, pressed);
     this.updateCharacters(input, pressed);
+    this.updateFlight(input);
     this.updateTopdown(input);
+    this.updateVehicles(input, pressed);
+    this.updateBeats(pressed);
+    if (this.gridDef) updateGrid(this.gridHost(), input, pressed);
+    if (this.over) return;
     this.updateScripts(input, pressed);
+    if (this.over) return;
+    this.updateCombat();
     if (this.over) return;
     this.updatePatrols();
     this.updateChases();
+    updateFollowers({
+      entities: this.entities,
+      dimensions: this.dimensions,
+      gravity: this.gravity,
+      emit: (event) => this.emit(event),
+      remove: (e) => this.remove(e),
+      findPath: (from, to) => this.walkerPath(from, to),
+    });
     this.updateTweens();
     this.physics.step(this.physicsHost);
+    this.updateCameras();
     this.updateTouches();
+    if (this.over) return;
+    combatAfterPhysics(this.combatHost());
+    this.updateRace();
     if (this.over) return;
     this.updateCollectibles();
     this.updateItems();
@@ -525,7 +777,9 @@ export class World {
       }
       // A JSON copy, so later frames can't change an earlier snapshot.
       if (Object.keys(e.state).length > 0) entities[e.id]!.state = JSON.parse(JSON.stringify(e.state));
+      if (e.health) entities[e.id]!.health = e.health.current;
     }
+    const alive = aliveByTeam(this.entities);
     return {
       frame: this.frame,
       time: this.time,
@@ -537,6 +791,14 @@ export class World {
       ...(Object.keys(this.items).length > 0 ? { items: { ...this.items } } : {}),
       ...(Object.keys(this.flags).length > 0 ? { flags: { ...this.flags } } : {}),
       ...(this.conversation ? { talking: this.conversation.entity } : {}),
+      ...(alive ? { alive } : {}),
+      ...(this.waves ? { wave: currentWave(this.waves) } : {}),
+      ...raceSnapshot(this.entities, this.frame),
+      ...notesSnapshot(this.entities),
+      ...(this.gridDef ? { moves: this.gridState.moves, ...(this.turns ? { turn: this.gridState.turn } : {}) } : {}),
+      ...(Object.keys(this.interaction.piles).length > 0 ? { piles: JSON.parse(JSON.stringify(this.interaction.piles)) as Record<string, string[]> } : {}),
+      ...(this.interaction.selected.length > 0 ? { selected: [...this.interaction.selected] } : {}),
+      ...(this.pointer.present ? { pointer: { x: this.pointer.x, y: this.pointer.y, down: this.pointer.down, ...(this.pointer.over ? { over: this.pointer.over } : {}) } } : {}),
       entities,
     };
   }
@@ -580,6 +842,11 @@ export class World {
         flags: { ...this.flags },
         conversation: this.conversation ? { ...this.conversation } : undefined,
         lockTouching: [...this.lockTouching],
+        waves: copyWaves(this.waves),
+        pointer: { ...this.pointer },
+        pointerInput: this.pointerInput ? { ...this.pointerInput } : undefined,
+        interaction: cloneInteraction(this.interaction),
+        gridState: JSON.parse(JSON.stringify(this.gridState)) as GridState,
       },
     };
   }
@@ -615,6 +882,218 @@ export class World {
     Object.assign(this.flags, s.flags);
     this.conversation = s.conversation ? { ...s.conversation } : undefined;
     this.lockTouching = new Set(s.lockTouching);
+    this.waves = copyWaves(s.waves);
+    Object.assign(this.pointer, s.pointer);
+    this.pointerInput = s.pointerInput ? { ...s.pointerInput } : undefined;
+    this.interaction = cloneInteraction(s.interaction);
+    this.gridState = JSON.parse(JSON.stringify(s.gridState)) as GridState;
+  }
+
+  private gridView: GridHost | undefined;
+
+  /** What grid.ts needs of the world. */
+  private gridHost(): GridHost {
+    if (this.gridView) return this.gridView;
+    const world = this;
+    this.gridView = {
+      get entities() {
+        return world.entities;
+      },
+      get grid() {
+        return (world.gridDef ??= resolveGrid(undefined, world));
+      },
+      turns: this.turns,
+      get state() {
+        return world.gridState;
+      },
+      get: (id) => world.get(id),
+      event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: 0, y: 0 }), ...extra } as EventPayload),
+      attack: (by, target, amount) => {
+        const h = target.health;
+        if (!h || h.current <= 0 || target.removed) return false;
+        const host = world.combatHost();
+        if (teamOf(host, by) === h.team) return false;
+        applyDamage(host, target, amount, by, { by: by.id });
+        return true;
+      },
+      win: (by, next) => {
+        if (world.won) return;
+        world.won = true;
+        if (next) world.exit = next;
+        world.emit({ type: "win", entity: by?.id ?? "grid", goal: "grid", ...(by ? world.at(by) : { x: 0, y: 0 }) });
+      },
+      random: () => world.random(),
+    };
+    return this.gridView;
+  }
+
+  /** world.grid for scripts. */
+  private gridApi(): ScriptWorld["grid"] {
+    const world = this;
+    const host = () => world.gridHost();
+    const mover = (target: ScriptEntity | string, what: string) => {
+      const e = world.resolve(target);
+      if (!e?.gridMove) throw world.misuse(`world.grid.${what}: ${typeof target === "string" ? `"${target}"` : "that entity"} has no gridMove component.`);
+      return e;
+    };
+    const handles = (list: readonly Entity[]) => list.map((e) => world.handle(e));
+    return {
+      get cell() {
+        return host().grid.cell;
+      },
+      get x() {
+        return host().grid.x;
+      },
+      get y() {
+        return host().grid.y;
+      },
+      get columns() {
+        return host().grid.columns;
+      },
+      get rows() {
+        return host().grid.rows;
+      },
+      get moves() {
+        return world.gridState.moves;
+      },
+      cellOf: (target) => {
+        const e = world.resolve(target);
+        if (!e) return undefined;
+        return e.gridMove ? { col: e.gridMove.col, row: e.gridMove.row } : cellAt(host().grid, e.transform.x, e.transform.y);
+      },
+      toCell: (x, y) => cellAt(host().grid, x, y),
+      center: (col, row) => cellCenter(host().grid, col, row),
+      at: (col, row) => handles(moversAt(world.entities, col, row)),
+      free: (col, row) => freeCell(host(), col, row),
+      wall: (col, row) => isWall(host(), col, row),
+      move: (target, dx, dy) => {
+        world.guard("world.grid.move");
+        if (![dx, dy].every((v) => Number.isInteger(v)) || Math.abs(dx) + Math.abs(dy) !== 1) throw world.misuse("world.grid.move moves one cell: dx, dy is one of 1,0 / -1,0 / 0,1 / 0,-1.");
+        return scriptedStep(host(), mover(target, "move"), dx, dy);
+      },
+      place: (target, col, row) => {
+        world.guard("world.grid.place");
+        const e = mover(target, "place");
+        const c = cellCenter(host().grid, col, row);
+        Object.assign(e.gridMove!, { col, row, glide: 0, glideFrames: 0, fromX: c.x, fromY: c.y });
+        e.transform.x = c.x;
+        e.transform.y = c.y;
+      },
+      swap: (a, b) => {
+        world.guard("world.grid.swap");
+        return swap(host(), mover(a, "swap"), mover(b, "swap"));
+      },
+      matches: (min = 3) => findMatches(world.entities, min).map(handles),
+      fall: () => {
+        world.guard("world.grid.fall");
+        return fall(host());
+      },
+      fullRows: () => fullRows(host()),
+    };
+  }
+
+  private interactionView: InteractionHost | undefined;
+
+  /** What ui.ts needs of the world to run clicks, drags, selection and piles. */
+  private interactionHost(): InteractionHost {
+    if (this.interactionView) return this.interactionView;
+    const world = this;
+    this.interactionView = {
+      get entities() {
+        return world.entities;
+      },
+      get pointer() {
+        return world.pointer;
+      },
+      get view() {
+        return world.view;
+      },
+      get state() {
+        return world.interaction;
+      },
+      get: (id) => world.get(id),
+      event: (type, entity, extra = {}) => world.emit({ type, entity: entity?.id ?? "", ...(entity ? world.at(entity) : { x: world.pointer.x, y: world.pointer.y }), ...extra } as EventPayload),
+      clicked: (entity) => {
+        if (entity.script?.module.click) world.callHook(entity, "click");
+      },
+      dropped: (entity, on, pile, from) => {
+        if (entity.script?.module.drop && !entity.removed) world.callHook(entity, "drop", { on: on ? world.handle(on) : undefined, pile, from });
+      },
+      custom: (name, entity) => world.emit({ type: "custom", name, entity: entity.id, x: world.pointer.x, y: world.pointer.y }),
+      goto: (scene, entity) => {
+        if (world.exit !== undefined) return;
+        world.exit = scene;
+        world.emit({ type: "goto", entity: entity.id, scene, x: world.pointer.x, y: world.pointer.y });
+      },
+      random: () => world.random(),
+    };
+    return this.interactionView;
+  }
+
+  /** A ui element's text with its {placeholders} filled from the game: {score}, {items.coin}, {state.hp}... */
+  uiText(e: Entity): string {
+    return e.ui ? fillText(e.ui.text, (key) => this.lookUp(key, e)) : "";
+  }
+
+  /** A bar's value: what its `value` names ("score", "flags.hp", "state.charge"...), as a number. */
+  uiValue(e: Entity): number | undefined {
+    if (!e.ui?.value) return undefined;
+    const v = Number(this.lookUp(e.ui.value, e));
+    return Number.isFinite(v) ? v : undefined;
+  }
+
+  /** A value of the game by name, for ui text and bars. */
+  private lookUp(key: string, self: Entity): unknown {
+    const [head = "", ...rest] = key.split(".");
+    const name = rest.join(".");
+    switch (head) {
+      case "score":
+        return this.score;
+      case "lives":
+        return this.lives;
+      case "deaths":
+        return this.deaths;
+      case "time":
+        return this.time;
+      case "selected":
+        return this.interaction.selected.length;
+      case "items":
+        return this.items[name] ?? 0;
+      case "flags":
+        return this.flags[name];
+      case "state":
+        return self.state[name];
+      case "pile":
+        return this.interaction.piles[name]?.length ?? 0;
+      default:
+        return undefined;
+    }
+  }
+
+  /** The camera's view as the simulation knows it: where the screen's top-left is in the world, and the zoom. */
+  screenView(): { x: number; y: number; zoom: number } {
+    if (this.dimensions === 3) return { x: 0, y: 0, zoom: 1 };
+    return cameraGoal(this.entities, this, this.view).view;
+  }
+
+  /** Moves the pointer to what this frame's input says (or keeps it where it was), and finds what's under it. */
+  private updatePointer(input: ReadonlySet<Action>): void {
+    const given = pointerOf(input);
+    const p = this.pointer;
+    const wasDown = p.down;
+    if (given) this.pointerInput = { ...given };
+    const g = this.pointerInput;
+    if (!g) return;
+    p.present = true;
+    const view = this.screenView();
+    p.x = g.x ?? view.x + (g.sx ?? 0) / view.zoom;
+    p.y = g.y ?? view.y + (g.sy ?? 0) / view.zoom;
+    p.sx = g.sx ?? (p.x - view.x) * view.zoom;
+    p.sy = g.sy ?? (p.y - view.y) * view.zoom;
+    p.down = g.down;
+    p.pressed = p.down && !wasDown;
+    p.released = !p.down && wasDown;
+    p.over = this.dimensions === 3 ? undefined : pointerTarget(this.entities, p, this.view)?.id;
   }
 
   private emit(event: EventPayload): void {
@@ -625,6 +1104,8 @@ export class World {
     const index = this.entities.indexOf(entity);
     if (index >= 0) this.entities.splice(index, 1);
     entity.removed = true;
+    // A destroyed unit leaves the selection (world.selected, snapshots), without a "select" event.
+    if (this.interaction.selected.includes(entity.id)) this.interaction.selected = this.interaction.selected.filter((id) => id !== entity.id);
     this.physics.remove(entity, this.physicsHost);
   }
 
@@ -632,6 +1113,12 @@ export class World {
 
   private createEntity(def: EntityDef): Entity {
     const entity = createEntity(def);
+    createCombat(entity, def.components, this.dimensions);
+    createSpawn(entity, def.components, this.dimensions);
+    if (def.components.gridMove) {
+      this.gridDef ??= resolveGrid(undefined, this);
+      entity.gridMove = placeMover(entity, resolveComponent<GridMove>("gridMove", def.components.gridMove), this.gridDef);
+    }
     if (entity.chase && this.dimensions === 3) {
       // The defaults are pixels; a 3D world is in metres. A hunter left at 120 m/s would teleport.
       const given = (def.components.chase ?? {}) as Record<string, unknown>;
@@ -640,6 +1127,22 @@ export class World {
       // A walker stays upright: a capsule that tips over has its feet in the floor and can't find a way.
       // It still turns to face where it goes: the chase sets rotationY, and physics keeps it.
       if (entity.body?.type === "dynamic") entity.body.fixedRotation = true;
+    }
+    if (entity.follow && this.dimensions === 3 && (def.components.follow as Record<string, unknown>).speed === undefined) entity.follow.speed = 3;
+    if (entity.flight && entity.body) {
+      // Its speed and turns are the flight's own; physics only stops it on what it hits.
+      entity.body.gravityScale = 0;
+      entity.body.fixedRotation = true;
+    }
+    if (def.components.beat) entity.beat = newBeatState(resolveComponent<Beat>("beat", def.components.beat), this.musicTempo);
+    if (entity.vehicle) {
+      const given = (def.components.vehicle ?? {}) as Record<string, unknown>;
+      if (this.dimensions === 3) for (const [key, value] of Object.entries(VEHICLE_3D)) if (given[key] === undefined) (entity.vehicle as unknown as Record<string, unknown>)[key] = value;
+      // Seen from above there is no gravity, and a car turns by its steering, not by bumps.
+      if (entity.body && this.dimensions === 2) {
+        entity.body.gravityScale = 0;
+        entity.body.fixedRotation = true;
+      }
     }
     const component = def.components.script;
     if (component) {
@@ -651,10 +1154,19 @@ export class World {
           "this script is not loaded. Hosts pass loaded modules as new World(scene, { scripts }); the CLI and browser runtime do this for you.",
         );
       }
-      entity.script = { ...resolved, params: { ...resolved.params }, module, started: false, touching: new Set() };
+      entity.script = { ...resolved, params: { ...resolved.params }, module, started: false, touching: new Set(), seen: this.events.length };
     }
     this.physics.add(entity, this.physicsHost);
     return entity;
+  }
+
+  private startScripts(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
+    this.scriptInput = { held: (action) => held.has(action), pressed: (action) => pressed.has(action) };
+    for (const e of [...this.entities]) {
+      if (!e.script || e.removed || e.script.started || this.over) continue;
+      e.script.started = true;
+      this.callHook(e, "start");
+    }
   }
 
   private updateScripts(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
@@ -687,12 +1199,27 @@ export class World {
     }
   }
 
-  private callHook(entity: Entity, hook: "start" | "update" | "touch", other?: ScriptEntity): void {
+  private callHook(entity: Entity, hook: "start" | "update" | "touch" | "click" | "drop", other?: ScriptEntity | { on: ScriptEntity | undefined; pile: string | undefined; from: string | undefined }): void {
     const script = entity.script!;
     const fn = script.module[hook];
     if (!fn) return;
-    const ctx: ScriptContext = { self: this.handle(entity), world: this.api(), input: this.scriptInput, params: script.params, dt: FIXED_DT };
-    this.run(entity, hook, () => (fn as (ctx: ScriptContext, other?: ScriptEntity) => void).call(script.module, ctx, other));
+    // What happened since this entity's last update (update moves the mark on; other hooks only look).
+    const from = script.seen;
+    const to = this.events.length;
+    if (hook === "update") script.seen = to;
+    const events = this.events;
+    let seen: ScriptEvent[] | undefined;
+    const ctx: ScriptContext = {
+      self: this.handle(entity),
+      world: this.api(),
+      input: this.scriptInput,
+      params: script.params,
+      dt: FIXED_DT,
+      get events() {
+        return (seen ??= events.slice(from, to).map((e) => scriptEvent(e, true)));
+      },
+    };
+    this.run(entity, hook, () => (fn as (ctx: ScriptContext, other?: unknown) => void).call(script.module, ctx, other));
   }
 
   /**
@@ -772,11 +1299,11 @@ export class World {
     }
   }
 
-  /** An error caused by how a script used the API, reported against the running script. */
+  /** An error caused by how a script used the API, reported against the running script (or the scene, when no script runs). */
   private misuse(message: string): ScriptError {
     const running = this.current;
     return new ScriptError(
-      { src: running?.entity.script?.src ?? "?", entity: running?.entity.id ?? "?", hook: running?.hook ?? "?", frame: this.frame },
+      { src: running?.entity.script?.src ?? "scene", entity: running?.entity.id ?? "?", hook: running?.hook ?? "step", frame: this.frame },
       message,
     );
   }
@@ -907,9 +1434,106 @@ export class World {
       get exists() {
         return !e.removed;
       },
+      get health() {
+        return e.health?.current;
+      },
+      get grace() {
+        return (e.grace ?? 0) * FIXED_DT;
+      },
+      get team() {
+        return e.health?.team;
+      },
+      get gridMove() {
+        if (!e.gridMove) return undefined;
+        return world.componentView(
+          e.gridMove,
+          { kind: "string", ai: "string", attack: "number", push: "boolean", pushable: "boolean", slide: "boolean", solid: "boolean", speed: "number", every: "number" },
+          "gridMove",
+          {
+            hidden: ["fromX", "fromY", "glide", "glideFrames", "buffered", "held", "aiLeft"],
+            check: (key, value) => {
+              if (key === "ai" && !["none", "chase", "flee", "wander"].includes(value as string)) return 'gridMove.ai must be "none", "chase", "flee" or "wander".';
+              if ((key === "attack" || key === "speed") && (value as number) < 0) return `gridMove.${key} can't be below 0.`;
+              if (key === "every" && (value as number) < 0.02) return "gridMove.every must be at least 0.02 seconds.";
+              return undefined;
+            },
+          },
+        );
+      },
+      get melee() {
+        if (!e.melee) return undefined;
+        return world.componentView(
+          e.melee,
+          { damage: "number", reach: "number", width: "number", height: "number", windup: "number", active: "number", recovery: "number", knockback: "number" },
+          "melee",
+          { hidden: ["hit", "queued"], check: (key, value) => ((value as number) < 0 ? `melee.${key} can't be below 0.` : undefined) },
+        );
+      },
+      get flight() {
+        if (!e.flight) return undefined;
+        return world.componentView(
+          e.flight,
+          { speed: "number", minSpeed: "number", maxSpeed: "number", accel: "number", pitchRate: "number", rollRate: "number", yawRate: "number", invertY: "boolean", crash: "boolean" },
+          "flight",
+          { hidden: ["wanted"], check: (key, value) => (typeof value === "number" && value < 0 ? `flight.${key} can't be below 0.` : undefined) },
+        );
+      },
+      get clickable() {
+        if (!e.clickable) return undefined;
+        return world.componentView(e.clickable, { drag: "boolean", return: "boolean", snap: "number", select: "boolean", enabled: "boolean" }, "clickable");
+      },
+      get maxHealth() {
+        return e.health?.max;
+      },
       get state() {
         // A frozen copy while drawing, so a draw hook can't write game state by accident.
         return world.drawing ? Object.freeze({ ...e.state }) : e.state;
+      },
+      get card() {
+        return e.card ? world.componentView(e.card, { face: "string", back: "string", up: "boolean", suit: "string", rank: "number" }, "card") : undefined;
+      },
+      get ui() {
+        return e.ui ? world.componentView(e.ui, { text: "string", value: "string", enabled: "boolean", visible: "boolean", color: "string", background: "string", image: "string", max: "number" }, "ui") : undefined;
+      },
+      get shooter() {
+        if (!e.shooter) return undefined;
+        return world.componentView(
+          e.shooter,
+          { projectile: "string", rate: "number", aim: "string|number", trigger: "string", target: "string", range: "number", offset: "number", delay: "number", damage: "number", distance: "number", hitscan: "boolean", lead: "string" },
+          "shooter",
+          {
+            nested: { pattern: { count: "number", spread: "number", spin: "number" } },
+            check: (key, value) => {
+              if (key === "projectile" && !world.prefabs[value as string]) {
+                const names = Object.keys(world.prefabs);
+                return `shooter.projectile: prefab "${String(value)}" does not exist.${names.length > 0 ? ` Prefabs: ${names.join(", ")}.` : ""}`;
+              }
+              if (key === "trigger" && !["", "action", "jump", "always"].includes(value as string)) return 'shooter.trigger must be "", "action", "jump" or "always".';
+              if (key === "aim" && typeof value === "string" && !["facing", "pointer", "stick", "target"].includes(value)) return 'shooter.aim must be "facing", "pointer", "stick", "target" or degrees.';
+              if (key === "rate" && (value as number) <= 0) return "shooter.rate must be above 0.";
+              if (key === "lead" && !["auto", "always", "never"].includes(value as string)) return 'shooter.lead must be "auto", "always" or "never".';
+              return undefined;
+            },
+          },
+        );
+      },
+      get vehicle() {
+        if (!e.vehicle) return undefined;
+        return world.componentView(
+          e.vehicle,
+          { maxSpeed: "number", accel: "number", brake: "number", reverse: "number", drag: "number", turn: "number", grip: "number", drift: "number", boostSpeed: "number", boostTime: "number", boostsLeft: "number", offroad: "number", autoGas: "boolean" },
+          "vehicle",
+          { hidden: ["control"] },
+        );
+      },
+      get look() {
+        const view = world.dimensions === 3 ? viewOf(e) : undefined;
+        return view ? Object.freeze({ yaw: view.yaw, pitch: view.pitch, eye: Object.freeze(view.eye), dir: Object.freeze(view.dir) }) : undefined;
+      },
+      get track() {
+        if (!e.track) return undefined;
+        const t = e.track;
+        return Object.freeze({ points: t.points.map((p) => Object.freeze([...p])), loop: t.loop, laps: t.laps, width: t.width, every: t.every, winPlace: t.winPlace, countdown: t.countdown });
       },
       has(component: string) {
         return component === "transform" || (component in e && (e as unknown as Record<string, unknown>)[component] !== undefined);
@@ -921,6 +1545,42 @@ export class World {
     };
     this.handles.set(e, handle);
     return handle;
+  }
+
+  /** A component as scripts see it: every field readable, the listed ones writable (with their type checked), none while drawing. */
+  private componentView<T extends object>(
+    component: T,
+    writable: Record<string, string>,
+    name: string,
+    options: { nested?: Record<string, Record<string, string>>; check?: (key: string, value: unknown) => string | undefined; hidden?: string[] } = {},
+  ): T {
+    const world = this;
+    return new Proxy(component, {
+      get(target, key) {
+        const value = (target as Record<string | symbol, unknown>)[key];
+        if (typeof key !== "string") return value;
+        if (options.hidden?.includes(key)) return undefined;
+        const nested = options.nested?.[key];
+        if (nested && typeof value === "object" && value !== null) return world.componentView(value, nested, `${name}.${key}`);
+        // Arrays and objects come out as copies, so they can't be changed behind the checks.
+        if (typeof value === "object" && value !== null) return structuredClone(value);
+        return value;
+      },
+      set(target, key, value) {
+        world.guard(`Setting ${name}.${String(key)}`);
+        const type = typeof key === "string" ? writable[key] : undefined;
+        if (!type) throw world.misuse(`${name}.${String(key)} can't be changed by scripts. These can: ${Object.keys(writable).join(", ")}.`);
+        const types = type.split("|");
+        if (!types.includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) throw world.misuse(`${name}.${String(key)} must be a ${types.join(" or ")}, got ${JSON.stringify(value)}.`);
+        const problem = options.check?.(key as string, value);
+        if (problem) throw world.misuse(problem);
+        (target as Record<string, unknown>)[key as string] = value;
+        return true;
+      },
+      deleteProperty() {
+        throw world.misuse(`${name} fields can't be deleted.`);
+      },
+    });
   }
 
   private resolve(target: ScriptEntity | string): Entity | undefined {
@@ -981,6 +1641,46 @@ export class World {
       get talking() {
         return world.talking;
       },
+      get race() {
+        return raceView(world.entities, world.frame);
+      },
+      get beat() {
+        return beatView(world.entities, world.frame);
+      },
+      get selected() {
+        return world.interaction.selected.flatMap((id) => {
+          const e = world.get(id);
+          return e ? [world.handle(e)] : [];
+        });
+      },
+      select: (targets) => {
+        world.guard("world.select");
+        const ids = [targets ?? []].flat().map((t) => world.resolve(t)?.id).filter((id): id is string => id !== undefined);
+        select(world.interactionHost(), ids);
+      },
+      deck: (name) => {
+        if (typeof name !== "string" || name === "") throw world.misuse('world.deck needs a pile name, e.g. world.deck("draw").');
+        return world.pileApi(name);
+      },
+      get grid() {
+        return world.gridDef ? world.gridApi() : undefined;
+      },
+      get turn() {
+        return world.gridState.turn;
+      },
+      undo: () => {
+        world.guard("world.undo");
+        return world.gridDef ? undo(world.gridHost()) : false;
+      },
+      endTurn: () => {
+        world.guard("world.endTurn");
+        endTurn(world.gridHost());
+      },
+      get pointer() {
+        const p = world.pointer;
+        const over = p.over === undefined ? undefined : world.get(p.over);
+        return { x: p.x, y: p.y, screenX: p.sx, screenY: p.sy, down: p.down, pressed: p.pressed, released: p.released, over: over ? world.handle(over) : undefined, present: p.present };
+      },
       get: (id) => {
         const e = world.get(id);
         return e ? world.handle(e) : undefined;
@@ -1029,7 +1729,8 @@ export class World {
       emit: (name, data) => {
         world.guard("world.emit");
         if (typeof name !== "string" || name === "") throw world.misuse("world.emit needs a non-empty event name.");
-        if ((EVENT_TYPES as readonly string[]).includes(name)) {
+        // The combat events (v1.0) were free names before: games that emit "hit" or "shoot" themselves keep working.
+        if ((EVENT_TYPES as readonly string[]).includes(name) && !COMBAT_EVENT_NAMES.has(name)) {
           throw world.misuse(`"${name}" is a built-in event and can't be emitted by scripts. Pick another name, e.g. "${name}-custom".`);
         }
         const by = world.current?.entity;
@@ -1105,10 +1806,28 @@ export class World {
           return world.physics.raw?.((target) => (target && (typeof target === "string" || typeof target === "object") ? world.resolve(target as ScriptEntity | string) : undefined));
         },
       },
+      damage: (target, amount, options = {}) => {
+        world.guard("world.damage");
+        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw world.misuse(`world.damage: the amount must be a number ≥ 0, got ${JSON.stringify(amount)}.`);
+        const e = world.resolve(target);
+        if (!e) return false;
+        return applyDamage(world.combatHost(), e, amount, world.current?.entity, { knockback: options.knockback });
+      },
+      heal: (target, amount) => {
+        world.guard("world.heal");
+        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw world.misuse(`world.heal: the amount must be a number ≥ 0, got ${JSON.stringify(amount)}.`);
+        const e = world.resolve(target);
+        if (e) heal(e, amount);
+      },
+      alive: (team) => aliveByTeam(world.entities)?.[team] ?? 0,
+      get wave() {
+        return currentWave(world.waves);
+      },
       random: () => {
         world.guard("world.random (it advances the game's seed; use ctx.random in draw hooks)");
         return world.random();
       },
+      math: SCRIPT_MATH,
     };
     return this.scriptApi;
   }
@@ -1161,6 +1880,58 @@ export class World {
     const entry = { grid, x0, z0 };
     this.navGrids3D.set(key, entry);
     return entry;
+  }
+
+  /** world.deck(name): a pile of cards for scripts. Every change lays the cards out again and fires "deal". */
+  private pileApi(name: string): ReturnType<ScriptWorld["deck"]> {
+    const world = this;
+    const cards = () => world.interaction.piles[name] ?? [];
+    const card = (target: ScriptEntity | string, what: string) => {
+      const e = world.resolve(target);
+      if (!e?.card) throw world.misuse(`world.deck("${name}").${what}: ${typeof target === "string" ? `"${target}"` : "that entity"} is not a card (it needs a "card" component).`);
+      return e;
+    };
+    const handles = (ids: readonly string[]) => ids.flatMap((id) => {
+      const e = world.get(id);
+      return e ? [world.handle(e)] : [];
+    });
+    return {
+      name,
+      get size() {
+        return cards().length;
+      },
+      cards: () => handles(cards()),
+      top: () => handles(cards().slice(-1))[0],
+      has: (target) => {
+        const e = world.resolve(target);
+        return !!e && cards().includes(e.id);
+      },
+      shuffle: () => {
+        world.guard("world.deck().shuffle");
+        world.interaction.piles[name] ??= [];
+        shuffle(world.interaction.piles[name]!, () => world.random());
+        layoutPiles(world.entities, world.interaction);
+      },
+      draw: (to, n = 1) => {
+        world.guard("world.deck().draw");
+        if (typeof to !== "string" || to === "") throw world.misuse(`world.deck("${name}").draw needs the pile to draw into, e.g. .draw("hand", 5).`);
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 0) throw world.misuse(`world.deck("${name}").draw: n must be a whole number ≥ 0.`);
+        const taken = n === 0 ? [] : cards().slice(-n).reverse();
+        for (const id of taken) moveCard(world.interactionHost(), id, to);
+        layoutPiles(world.entities, world.interaction);
+        return handles(taken);
+      },
+      put: (target, at) => {
+        world.guard("world.deck().put");
+        const e = card(target, "put");
+        moveCard(world.interactionHost(), e.id, name, at);
+        layoutPiles(world.entities, world.interaction);
+      },
+      pileOf: (target) => {
+        const e = world.resolve(target);
+        return e ? pileOf(world.interaction, e.id) : undefined;
+      },
+    };
   }
 
   private itemsView: ScriptWorld["items"] | undefined;
@@ -1232,6 +2003,85 @@ export class World {
     return grid;
   }
 
+  /** Combat and spawning before physics (combat.ts, spawn.ts): shooters, swings, projectiles, spawners, followers, waves. */
+  private updateCombat(): void {
+    const host = this.combatHost();
+    combatBeforePhysics(host);
+    spawnBeforePhysics(host);
+    if (this.waves) updateWaves(host, this.waveDefs, this.waves);
+  }
+
+  /** What combat.ts and spawn.ts may do to the world. */
+  private combatHost(): CombatHost {
+    if (this.combat) return this.combat;
+    const world = this;
+    this.combat = {
+      dimensions: this.dimensions,
+      width: this.width,
+      height: this.height,
+      gravity: this.gravity,
+      get frame() {
+        return world.frame;
+      },
+      get entities() {
+        return world.entities;
+      },
+      emit: (event) => world.emit(event),
+      remove: (e) => world.remove(e),
+      killPlayer: (e, cause) => world.kill(e, cause),
+      gameOver: (id, cause) => world.gameOver(id, cause),
+      win: (id) => {
+        if (world.won) return;
+        world.won = true;
+        world.emit({ type: "win", entity: id, goal: id, x: 0, y: 0 });
+      },
+      isPlayer,
+      overlaps: (a, b, margin) => world.physics.overlaps(a, b, margin),
+      raycast: (from, to, ignore) => world.physics.raycast(world.physicsHost, from, to, { ignore, sensors: true }),
+      spawn: (prefab, components, owner, id) => world.spawnPrefab(prefab, components, owner, id),
+      projectileSpeed: (prefab) => {
+        const p = world.prefabs[prefab]?.components.projectile as { speed?: number } | undefined;
+        return p ? (p.speed ?? (world.dimensions === 3 ? 20 : 480)) : undefined;
+      },
+      random: () => world.random(),
+      findPath: (from, to, size) =>
+        world.dimensions === 3 ? world.findPath3D(from, to, size, 1.8, defaultCell(size, true)) : findPath(world.navGrid(defaultCell(size, false), size / 2), from, to),
+      // Where the pointer is, once the input has given one (part B); until then aim "pointer" falls back to facing.
+      pointer: () => (world.pointer.present && world.dimensions === 2 ? { x: world.pointer.x, y: world.pointer.y } : undefined),
+      addScore: (points) => {
+        world.score += points;
+      },
+      held: (action) => world.scriptInput.held(action),
+      pressed: (action) => world.scriptInput.pressed(action),
+    };
+    return this.combat;
+  }
+
+  /** A prefab made into an entity by combat or a spawner, checked once per prefab, with components merged over it. */
+  private spawnPrefab(prefab: string, overrides: Record<string, Record<string, unknown>>, owner: string, wanted?: string): Entity {
+    let base = this.checkedPrefabs.get(prefab);
+    if (!base) {
+      const def = this.prefabs[prefab];
+      if (!def) {
+        const names = Object.keys(this.prefabs);
+        throw this.misuse(`${owner} spawns prefab "${prefab}", which does not exist.${names.length > 0 ? ` Prefabs: ${names.join(", ")}.` : " Create prefabs/<name>.prefab.json."}`);
+      }
+      const { diagnostics } = validateScene(
+        { ...(this.dimensions === 3 ? { world: { dimensions: 3 } } : {}), prefabs: this.prefabs, entities: [{ id: prefab, components: mergeComponents(def.components, { transform: { x: 0, y: 0 } }) }] },
+        { spawnedPrefabs: false },
+      );
+      const errors = diagnostics.filter((d) => d.severity === "error" && d.code !== "E_GOAL_UNREACHABLE");
+      if (errors.length > 0) throw this.misuse(`prefab "${prefab}" (spawned by ${owner}) is invalid. ${errors.map((d) => `${d.path.replace("entities[0]", prefab)}: ${d.message}${d.fix ? ` Fix: ${d.fix}` : ""}`).join(" ")}`);
+      base = def.components;
+      this.checkedPrefabs.set(prefab, base);
+    }
+    let id = wanted !== undefined && !this.get(wanted) ? wanted : `${owner}-${++this.spawnCount}`;
+    while (this.get(id) && id !== wanted) id = `${owner}-${++this.spawnCount}`;
+    const entity = this.createEntity({ id, components: mergeComponents(base, overrides) });
+    this.entities.push(entity);
+    return entity;
+  }
+
   private spawn(def: SpawnDef): ScriptEntity {
     if (typeof def !== "object" || def === null || (def.prefab === undefined && typeof def.components !== "object")) {
       throw this.misuse('world.spawn needs { components: { ... } } or { prefab: "name" }, e.g. { prefab: "bullet", components: { transform: { x: 0, y: 0 } } }.');
@@ -1247,7 +2097,10 @@ export class World {
     }
     const id = def.id ?? `${this.current?.entity.id ?? "spawned"}-${++this.spawnCount}`;
     if (this.get(id)) throw this.misuse(`world.spawn: an entity with id "${id}" already exists. Leave id out to get a unique one.`);
-    const { diagnostics } = validateScene({ entities: [{ id, components }] });
+    const { diagnostics } = validateScene(
+      { ...(this.dimensions === 3 ? { world: { dimensions: 3 } } : {}), prefabs: this.prefabs, entities: [{ id, components }] },
+      { spawnedPrefabs: false },
+    );
     const errors = diagnostics.filter((d) => d.severity === "error" && d.code !== "E_GOAL_UNREACHABLE");
     if (errors.length > 0) {
       const details = errors.map((d) => `${d.path.replace("entities[0]", id)}: ${d.message}${d.fix ? ` Fix: ${d.fix}` : ""}`);
@@ -1288,16 +2141,22 @@ export class World {
     for (const e of this.entities) {
       const c = e.character;
       const b = e.body;
-      if (!c || !b) continue;
+      if (!c || !b || knocked(e)) continue;
       const dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       const dz = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
       // Diagonals walk at the same speed as straight lines.
       const length = Math.sqrt(dx * dx + dz * dz) || 1;
       b.vx = (dx / length) * c.speed;
       b.vz = (dz / length) * c.speed;
+      // First and third person: walk where it faces, turned by the look input.
+      const walk = lookAndWalk(e, c, held);
+      if (walk) {
+        b.vx = walk.x * c.speed;
+        b.vz = walk.z * c.speed;
+      }
       // Facing -z is a turn of 0; walking right (+x) is -90 (turning right is clockwise from above).
       // dmath: the same bits on every machine, so the facing angle is part of the golden hash safely.
-      if (c.faceMovement && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
+      if (c.faceMovement && !walk && (dx !== 0 || dz !== 0)) e.transform.rotationY = (atan2(-dx, -dz) * 180) / Math.PI;
 
       if (b.grounded) c.coyoteTimer = c.coyoteTime + EPSILON;
       if (pressed.has("jump")) c.bufferTimer = c.jumpBuffer + EPSILON;
@@ -1323,11 +2182,88 @@ export class World {
     return this.entities.filter(isPlayer);
   }
 
+  /** Cars: the player's from the keys, drivers' from the track. Nobody moves during a race's countdown. */
+  private updateVehicles(held: ReadonlySet<Action>, pressed: ReadonlySet<Action>): void {
+    const race = this.entities.find((e) => e.track && e.track.laps > 0);
+    const waiting = !!race && this.frame <= Math.round(race.track!.countdown * 60);
+    const player = this.entities.find(isPlayer);
+    const emit = (event: VehicleEvent) => this.emit(event);
+    for (const e of this.entities) {
+      if (!e.vehicle || !e.body || e.removed) continue;
+      const track = (e.driver?.track ? this.get(e.driver.track) : undefined) ?? race ?? this.entities.find((x) => x.track);
+      let control = NO_CONTROL;
+      if (!waiting) {
+        if (e.driver) control = track?.track && track.track.points.length >= 2 ? driverControl(e, track, player, this.frame, this.dimensions === 3) : NO_CONTROL;
+        else control = keyControl(e.vehicle, held, pressed);
+      }
+      if (this.dimensions === 3) steerVehicle3D(e, control, track, emit);
+      else driveVehicle2D(e, control, track, emit);
+    }
+  }
+
+  /** A way for an entity's body around the walls to another entity, as a hunter finds it. */
+  private walkerPath(from: Entity, to: Entity): { x: number; y: number; z?: number }[] | undefined {
+    const b = from.body;
+    if (this.dimensions === 3) {
+      const size = b ? Math.max(b.width, b.depth > 0 ? b.depth : b.width) : 0.8;
+      return this.findPath3D(from.transform, to.transform, size, b?.height ?? 1.8, defaultCell(size, true));
+    }
+    const size = b ? Math.max(b.width, b.height) : 24;
+    return findPath(this.navGrid(defaultCell(size, false), size / 2), from.transform, to.transform);
+  }
+
+  /** Planes and ships: the keys and the look input fly them. */
+  private updateFlight(input: ReadonlySet<Action>): void {
+    for (const e of this.entities) if (e.flight && e.body && !e.removed) fly(e, input, this.gravity);
+  }
+
+  /** After physics: third-person cameras find their place (walls pull them in); flyers that hit something crash. */
+  private updateCameras(): void {
+    for (const e of this.entities) {
+      if (e.flight && e.body && !e.removed && isPlayer(e) && crashed(e)) this.kill(e, "crash");
+    }
+    for (const camera of this.entities) {
+      const spec = camera.camera3d;
+      if (!spec || spec.mode !== "thirdPerson" || this.dimensions !== 3) continue;
+      const target = (spec.target ? this.get(spec.target) : undefined) ?? this.entities.find(isPlayer);
+      spec.pose = target ? thirdPersonPose(camera, target, this.physics, this.physicsHost) : undefined;
+    }
+  }
+
+  /** The beat clock and chart judging; a chart with "clear" wins or loses the scene at its end. */
+  private updateBeats(pressed: ReadonlySet<Action>): void {
+    for (const e of this.entities) {
+      if (!e.beat || e.removed) continue;
+      const end = updateBeat(e, this.frame, pressed, (event: BeatEvent) => this.emit(event));
+      if (end === "clear" && !this.won) {
+        this.won = true;
+        this.emit({ type: "win", entity: e.id, goal: e.id, ...this.at(e) });
+      } else if (end === "fail") this.gameOver(e.id, "chart");
+    }
+  }
+
+  /** Gates, laps and places; the player's finish wins (or, too far back, loses) the scene. */
+  private updateRace(): void {
+    const before = this.events.length;
+    updateTracks({ entities: this.entities, frame: this.frame, dimensions: this.dimensions, emit: (event) => this.emit(event) });
+    for (const event of this.events.slice(before)) {
+      if (event.type !== "finish") continue;
+      const racer = this.get(event.entity);
+      const track = this.get(event.track)?.track;
+      if (!racer || !isPlayer(racer) || !track) continue;
+      if (track.winPlace === 0 || event.place <= track.winPlace) {
+        this.won = true;
+        this.emit({ type: "win", entity: racer.id, goal: event.track, ...this.at(racer) });
+      } else this.gameOver(racer.id, "place");
+      return;
+    }
+  }
+
   private updateTopdown(held: ReadonlySet<Action>): void {
     for (const e of this.entities) {
       const t = e.topdown;
       const b = e.body;
-      if (!t || !b) continue;
+      if (!t || !b || knocked(e)) continue;
       let dx = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       let dy = (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0);
       if (t.directions === "x") dy = 0;
@@ -1344,7 +2280,7 @@ export class World {
     for (const e of this.entities) {
       const p = e.platformer;
       const b = e.body;
-      if (!p || !b) continue;
+      if (!p || !b || knocked(e)) continue;
 
       const direction = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       b.vx = direction * p.speed;
@@ -1414,11 +2350,11 @@ export class World {
     for (const e of this.entities) {
       const c = e.chase;
       const b = e.body;
-      if (!c || !b || b.type === "static") continue;
+      if (!c || !b || b.type === "static" || knocked(e)) continue;
       const target = c.target === "player" ? this.entities.find(isPlayer) : this.get(c.target);
       const lose = c.lose > 0 ? c.lose : c.sight * 1.5;
       const range = c.mode === "hunt" ? lose : c.sight;
-      const sees = !!target && target !== e && this.sees(e, target, range, c.seeThroughWalls);
+      const sees = !!target && target !== e && !target.grace && this.sees(e, target, range, c.seeThroughWalls);
 
       if (sees) {
         if (c.mode !== "hunt") {
@@ -1568,7 +2504,7 @@ export class World {
     for (const e of this.entities) {
       const patrol = e.patrol;
       const b = e.body;
-      if (!patrol || !b) continue;
+      if (!patrol || !b || knocked(e)) continue;
       const axis = patrol.axis;
       const offset = axis === "x" ? e.transform.x - patrol.originX : axis === "z" ? e.transform.z - patrol.originZ : e.transform.y - patrol.originY;
       const current = axis === "x" ? b.vx : axis === "z" ? b.vz : b.vy;
@@ -1716,6 +2652,9 @@ export class World {
         continue;
       }
       for (const hazard of this.entities.filter((e) => e.hazard && e.body)) {
+        // Just respawned: moving hazards (enemies) leave it alone for a moment (it blinks), so one standing on the
+        // spawn point can't kill it again every frame. Spikes and lava (static) still kill: grace isn't a free pass.
+        if (player.grace && hazard.body!.type !== "static") continue;
         if (!this.physics.overlaps(player, hazard)) continue;
         const jumper = player.platformer ?? player.character;
         if (hazard.hazard!.stompable && jumper && isStomp(player, hazard, this.dimensions === 3)) {
@@ -1724,6 +2663,12 @@ export class World {
           b.vy = (this.dimensions === 3 ? 1 : -1) * jumper.jumpSpeed * STOMP_BOUNCE;
           this.score += hazard.hazard!.score;
           this.emit({ type: "stomp", entity: player.id, enemy: hazard.id, score: hazard.hazard!.score, ...this.at(hazard) });
+          continue;
+        }
+        // A hazard with "damage" hurts a player with health instead of killing it (combat.ts; its invulnerable time spaces the hits).
+        if (hazard.hazard!.damage > 0 && player.health) {
+          applyDamage(this.combatHost(), player, hazard.hazard!.damage, hazard);
+          if (this.over || player.health.current <= 0) break;
           continue;
         }
         this.kill(player, hazard.id);
@@ -1797,11 +2742,33 @@ export class World {
     b.vz = 0;
     b.grounded = false;
     b.standingOn = undefined;
+    if (player.flight) {
+      player.flight.now = player.flight.speed;
+      player.transform.rotationX = 0;
+      player.transform.rotation = 0;
+    }
+    if (player.character) player.character.pitch = 0;
+    if (player.vehicle) Object.assign(player.vehicle, { speed: 0, steer: 0, boostLeft: 0, drifting: false, driftTime: 0, driftDir: 0 });
     for (const p of [player.platformer, player.character]) {
       if (!p) continue;
       p.coyoteTimer = 0;
       p.bufferTimer = 0;
       p.jumping = false;
+    }
+    restoreHealth(player);
+    if (this.respawnGrace > 0) {
+      player.grace = this.respawnGrace;
+      if (player.health) player.health.invulnerableLeft = Math.max(player.health.invulnerableLeft, this.respawnGrace);
+    }
+    // Hunters after it give up and go home: the one that caught it must not wait on the spawn point.
+    for (const e of this.entities) {
+      const c = e.chase;
+      if (!c || c.mode === "idle" || c.mode === "home") continue;
+      const target = c.target === "player" ? this.entities.find(isPlayer) : this.get(c.target);
+      if (target !== player) continue;
+      c.mode = c.home ? "home" : "idle";
+      c.repathIn = 0;
+      this.emit({ type: "giveup", entity: e.id, x: e.transform.x, y: e.transform.y });
     }
   }
 }
@@ -1821,8 +2788,16 @@ function createEntity(def: EntityDef): Entity {
     };
   }
   if (c.topdown) entity.topdown = resolveComponent<Topdown>("topdown", c.topdown);
-  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), coyoteTimer: 0, bufferTimer: 0, jumping: false };
-  if (entity.platformer || entity.topdown || entity.character) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
+  if (c.character) entity.character = { ...resolveComponent<Character>("character", c.character), pitch: 0, coyoteTimer: 0, bufferTimer: 0, jumping: false };
+  if (c.flight) entity.flight = newFlightState(resolveComponent<Flight>("flight", c.flight));
+  if (c.vehicle) entity.vehicle = newVehicleState(resolveComponent<Vehicle>("vehicle", c.vehicle));
+  if (c.driver) entity.driver = resolveComponent<Driver>("driver", c.driver);
+  if (c.track) entity.track = { ...resolveComponent<TrackState>("track", c.track), racers: {}, finishers: 0 };
+  if (c.follow) {
+    const f = resolveComponent<FollowState>("follow", c.follow);
+    entity.follow = { ...f, path: Array.isArray(f.path) ? f.path.map((p) => [...p]) : f.path, along: f.start, arrived: false };
+  }
+  if (entity.platformer || entity.topdown || entity.character || entity.flight || (entity.vehicle && !entity.driver)) entity.spawn = { x: transform.x, y: transform.y, z: transform.z };
   if (c.collectible) entity.collectible = resolveComponent<Collectible>("collectible", c.collectible);
   if (c.patrol) entity.patrol = { ...resolveComponent<Patrol>("patrol", c.patrol), originX: transform.x, originY: transform.y, originZ: transform.z };
   if (c.chase) {
@@ -1841,6 +2816,11 @@ function createEntity(def: EntityDef): Entity {
   if (c.mesh) entity.mesh = resolveComponent<Mesh>("mesh", c.mesh);
   if (c.light) entity.light = resolveComponent<Light>("light", c.light);
   if (c.camera3d) entity.camera3d = resolveComponent<Camera3D>("camera3d", c.camera3d);
+  if (c.clickable) entity.clickable = resolveComponent<Clickable>("clickable", c.clickable);
+  if (c.ui) entity.ui = resolveComponent<UIElement>("ui", c.ui);
+  if (c.card) entity.card = { ...resolveComponent<Card>("card", c.card), order: 0 };
+  if (c.pile) entity.pile = resolveComponent<Pile>("pile", c.pile);
+  if (c.gridTarget) entity.gridTarget = {};
   if (c.tween) {
     entity.tweens = (Array.isArray(c.tween) ? c.tween : [c.tween]).map((t) => {
       const spec = resolveComponent<Tween>("tween", t as Record<string, unknown>);
@@ -1888,7 +2868,22 @@ function defaultCell(size: number, is3D: boolean): number {
 }
 
 function isPlayer(e: Entity): boolean {
-  return !!(e.platformer || e.topdown || e.character) && !!e.body;
+  return !!(e.platformer || e.topdown || e.character || e.flight || (e.vehicle && !e.driver)) && !!e.body;
+}
+
+/** The chart's tally for snapshots and assertions ("notes.miss == 0"). */
+function notesSnapshot(entities: readonly Entity[]): Pick<WorldSnapshot, "notes"> {
+  const b = entities.find((e) => e.beat)?.beat;
+  return b && b.chartNotes.length > 0 ? { notes: { ...b.tally } } : {};
+}
+
+/** The race for snapshots and assertions ("race.player.place == 1"). */
+function raceSnapshot(entities: readonly Entity[], frame: number): Pick<WorldSnapshot, "race"> {
+  const view = raceView(entities, frame);
+  if (!view) return {};
+  const race: NonNullable<WorldSnapshot["race"]> = {};
+  for (const r of view.racers) race[r.id] = { lap: r.lap, place: r.place, best: r.best, finished: r.finished };
+  return { race };
 }
 
 /** A stomp is a falling player whose feet were above the enemy's top on the previous frame. */
@@ -1909,3 +2904,14 @@ function isStomp(player: Entity, enemy: Entity, yUp: boolean): boolean {
 
 /** AABB overlap, as the arcade engine computes it. Kept here for code that imported it from the world. */
 export { overlaps } from "./arcade.ts";
+
+/**
+ * A game event as hooks see it: its name (a custom event's own name), when and where, who caused it and
+ * its details in `data` (bump: { other }, command: { ids }, hit: { from, by, amount, health }...).
+ * `copy` gives update hooks their own copy of the details, so changing them changes nothing.
+ */
+export function scriptEvent(event: GameEvent, copy = false): ScriptEvent {
+  const { type: _type, frame: _frame, time, x, y, entity, ...details } = event as GameEvent & { data?: unknown };
+  const data = event.type === "custom" ? event.data : details;
+  return { name: event.type === "custom" ? event.name : event.type, time, x, y, entity, data: copy && data !== undefined ? structuredClone(data) : data };
+}

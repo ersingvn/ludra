@@ -1,0 +1,46 @@
+{
+  "name": "Pit Brawl",
+  "world": { "width": 960, "height": 540, "gravity": 1800, "background": "#1b1622" },
+  "effects": {
+    "hit": { "sound": "hit", "shake": 3, "particles": { "count": 8, "color": "#ffe08a" } },
+    "dead": { "sound": "explosion", "particles": { "count": 18, "color": "#8bd450" } },
+    "swing": { "sound": "blip" },
+    "wave": { "sound": "powerup" },
+    "jump": { "sound": "jump" },
+    "die": { "sound": "explosion", "shake": 8 }
+  },
+  "prefabs": {
+    "grunt": {
+      "description": "Walks at the hero and shoves into it.",
+      "components": {
+        "body": { "type": "dynamic", "width": 26, "height": 36 },
+        "sprite": { "color": "#8bd450" },
+        "chase": { "speed": 90, "sight": 2000, "seeThroughWalls": true },
+        "health": { "max": 2, "score": 5 },
+        "damage": { "amount": 1, "to": ["player"], "knockback": 220 }
+      }
+    }
+  },
+  "waves": [
+    { "name": "From the east", "spawn": [{ "prefab": "grunt", "count": 3, "every": 1.5, "from": "den-east" }] },
+    { "name": "Both sides", "delay": 1.5, "spawn": [{ "prefab": "grunt", "count": 2, "every": 2, "from": "den-west" }], "win": true }
+  ],
+  "entities": [
+    { "id": "ground", "components": { "transform": { "x": 480, "y": 520 }, "body": { "type": "static", "width": 960, "height": 40 }, "sprite": { "color": "#3a2f45" } } },
+    { "id": "wall-west", "components": { "transform": { "x": 10, "y": 270 }, "body": { "type": "static", "width": 20, "height": 540 }, "sprite": { "color": "#3a2f45" } } },
+    { "id": "wall-east", "components": { "transform": { "x": 950, "y": 270 }, "body": { "type": "static", "width": 20, "height": 540 }, "sprite": { "color": "#3a2f45" } } },
+    { "id": "den-east", "components": { "transform": { "x": 880, "y": 470 } } },
+    { "id": "den-west", "components": { "transform": { "x": 80, "y": 470 } } },
+    {
+      "id": "hero",
+      "components": {
+        "transform": { "x": 480, "y": 480 },
+        "body": { "type": "dynamic", "width": 24, "height": 40 },
+        "sprite": { "color": "#f4f1de" },
+        "platformer": { "speed": 220 },
+        "health": { "max": 5, "invulnerable": 1 },
+        "melee": { "damage": 1, "knockback": 260, "windup": 0.05, "active": 0.1, "recovery": 0.15 }
+      }
+    }
+  ]
+}

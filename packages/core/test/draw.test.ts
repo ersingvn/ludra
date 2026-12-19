@@ -154,4 +154,21 @@ describe("fonts and postfx", () => {
       ["shader", "shaders/crt.frag"],
     ]);
   });
+
+  test("prefabs only scripts spawn are assets too (preloaded, checked), each file once", () => {
+    const refs = collectAssetPaths({
+      prefabs: {
+        rat: { components: { sprite: { image: "assets/rat.svg" }, script: { src: "scripts/rat.ts", params: { corpse: "assets/bones.png" } } } },
+        wall: { components: { sprite: { image: "assets/wall.svg", variants: ["assets/wall-2.svg"] } } },
+      },
+      entities: [{ id: "w", components: { transform: { x: 0, y: 0 }, sprite: { image: "assets/wall.svg" } } }],
+    });
+    assert.deepEqual(refs.map((r) => [r.path, r.at]), [
+      ["assets/wall.svg", "entities[0].components.sprite.image"],
+      ["assets/rat.svg", "prefabs.rat.components.sprite.image"],
+      ["scripts/rat.ts", "prefabs.rat.components.script.src"],
+      ["assets/bones.png", "prefabs.rat.components.script.params.corpse"],
+      ["assets/wall-2.svg", "prefabs.wall.components.sprite.variants[0]"],
+    ]);
+  });
 });

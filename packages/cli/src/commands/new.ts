@@ -5,10 +5,18 @@ import { paint } from "../format.ts";
 import { CliError } from "../project.ts";
 
 /** Same relative location from `src/commands` and `dist/commands`. */
-const TEMPLATES_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
+export const TEMPLATES_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
+
+/** Each template's name and the folder it lives in. */
+export function listTemplates(): { name: string; dir: string }[] {
+  if (!existsSync(TEMPLATES_DIR)) return [];
+  return readdirSync(TEMPLATES_DIR)
+    .map((name) => ({ name, dir: join(TEMPLATES_DIR, name) }))
+    .filter((t) => statSync(t.dir).isDirectory());
+}
 
 export function create(dir: string | undefined, options: { template?: string }): number {
-  if (!dir) throw new CliError("Usage: ludra new <folder> [--template platformer|topdown|breakout|physics|3d]");
+  if (!dir) throw new CliError("Usage: ludra new <folder> [--template platformer|topdown|breakout|physics|3d|shmup|puzzle|cards|racing]");
   const template = options.template ?? "platformer";
   const source = join(TEMPLATES_DIR, template);
   if (!existsSync(source)) {

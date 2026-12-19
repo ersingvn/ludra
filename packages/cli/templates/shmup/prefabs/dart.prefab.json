@@ -1,0 +1,10 @@
+{
+  "description": "Fodder: a sharp little raider that sweeps across the sky and rams what it meets.",
+  "components": {
+    "body": { "type": "kinematic", "width": 24, "height": 22, "sensor": true },
+    "health": { "max": 1, "score": 10 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "follow": { "speed": 170, "end": "remove" },
+    "script": { "src": "scripts/enemy.ts", "params": { "kind": "dart" } }
+  }
+}

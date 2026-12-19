@@ -24,7 +24,7 @@ npm run build
 3. Implement its behavior as a system in `World.step`.
 4. Add any cross-component validation rules to `validate.ts`, each with a `fix`.
 5. Draw it in `ascii.ts` (and `browser.ts` if it has visuals).
-6. Add tests in `packages/core/test/`, and update `plugins/ludra/skills/make-2d-platformer-games/SKILL.md` if agents need to know new rules.
+6. Add tests in `packages/core/test/`, and update `plugins/ludra/skills/make-games/SKILL.md` (and the genre guide in its `genres/` folder) if agents need to know new rules.
 
 ## Adding a block
 
@@ -40,3 +40,5 @@ Blocks are the easiest way to contribute gameplay. A block lives in `packages/cl
 
 - Keep PRs focused. Include tests.
 - `npm test` and `npm run build` must pass.
+- Changed a component, the script API, the CLI help or a scene topic? Run `npm run docs` to regenerate `docs/reference/`; a test fails while it is stale.
+- Code samples in `docs/guide/` are checked by `packages/cli/test/docs.test.ts`: a block tagged with a file path (` ```json scenes/main.scene.json `) is part of that page's game, which must check clean and pass its tests.

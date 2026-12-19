@@ -25,7 +25,7 @@ claude > ludra new slime-valley
          Done. Run `ludra dev` to play it.
 ```
 
-> **Status:** early (v0.99). 3D games with Three.js and Rapier 3D, including any glTF model with skeletal animation on the simulation clock and colliders of any shape (from a model, or procedural terrain), and 2D games in several genres (platformers, top-down adventures, breakout, physics games) on arcade or real Rapier physics, with tilemaps, camera zones, tweens, multiple levels, lives, checkpoints and prefabs, `ludra review` to catch unfinished and unfair work, `ludra solve` to prove a level can be won and how tight each jump is, long levels included, `ludra fuzz` to find crashes and softlocks by random play, contact sheets, visual diffs and a `game.md` that holds the art to a decided look, art drawn in code with lighting, custom interfaces and GLSL post-processing, a library of ready-made gameplay blocks, custom TypeScript scripts, enemies, hazards, moving platforms, goals, animated SVG sprites, particles, each game's own synthesized sounds and music, plus the full agent toolchain including real rendered screenshots and `ludra inspect` to read any model, image or sound as text, recorded play sessions that show an agent what a person felt, each one a test with one command, and `ludra build`, the whole game as one HTML file for itch.io or any web host, played with a keyboard, a gamepad or a touch screen, and Ludra Studio, a desktop app to watch an agent make a game live and edit it alongside it (select, drag, place, delete and undo in the game, an editable inspector, every edit written to the same scene files the agent edits), and the systems bigger games stand on (enemies that hunt around walls in 2D and 3D, pathfinding, items, locks, story flags and dialogue, saving the player's game and a pause menu), work today. v1.0 is next on the [roadmap](#roadmap).
+> **Status:** v1.0. An agent can make a game of any genre in Ludra, 2D or 3D: platformers, top-down adventures, breakout, physics puzzles, shmups and bullet hell, beat-'em-ups, tower defense, sokoban and match-3, roguelikes, card games, strategy and RTS, point-and-click, racing and karts, first-person, flight and rhythm games. The engine has the parts (combat and waves, the pointer and on-screen UI, cards, grids and turns, vehicles and tracks, first- and third-person control, flight, a beat clock), the [`make-games` skill](plugins/ludra/skills/make-games/SKILL.md) says how each genre is built and what makes it good, and `check`, `play`, `test`, `solve`, `fuzz` and `review` prove it on every one of them. Sixteen games, one per genre, made by agents from the skill alone, pass `review --strict`. See the [docs](docs/README.md).
 
 ## The idea
 
@@ -79,7 +79,7 @@ Then just ask, in any folder:
 
 > make me a platformer with spikes, a moving platform and an enemy to stomp
 
-The plugin's [`make-2d-platformer-games` skill](plugins/ludra/skills/make-2d-platformer-games/SKILL.md) teaches Claude the whole loop: create the game, `check` after every edit, `play` it headlessly, prove it with `test`, add art and effects, and hand it to you with `ludra dev`. Every project created with `ludra new` also has a `CLAUDE.md` with the same loop, so other agents know how to work in it too.
+The plugin's [`make-games` skill](plugins/ludra/skills/make-games/SKILL.md) teaches Claude the whole loop: create the game, `check` after every edit, `play` it headlessly, prove it with `test`, add art and effects, and hand it to you with `ludra dev`. Every project created with `ludra new` also has a `CLAUDE.md` with the same loop, so other agents know how to work in it too.
 
 To update later, run `/plugin marketplace update ludra`.
 
@@ -92,6 +92,8 @@ npx @ludra/cli dev my-game
 ```
 
 Or install it once with `npm install -g @ludra/cli` and run `ludra new my-game`. The packages are [`@ludra/cli`](https://www.npmjs.com/package/@ludra/cli) and [`@ludra/core`](https://www.npmjs.com/package/@ludra/core).
+
+The [docs](docs/README.md) start with [your first game](docs/guide/first-game.md), then the scene format, testing, and a guide per genre.
 
 ### From source
 
@@ -439,7 +441,7 @@ $ ludra add key-and-door --at 400,500
 - Every block ships a demo that CI plays on each commit, so the library stays working.
 - The agent then makes them its own: tuning `params`, restyling art, and combining blocks into new mechanics.
 
-The skill also teaches **taste**: a [design guide](plugins/ludra/skills/make-2d-platformer-games/DESIGN.md) on level design (teach, test, twist), fairness checks it can run (timing windows of at least 0.2 s, no blind jumps), game feel, palettes and SVG art direction, and a finishing checklist.
+The skill also teaches **taste**: a [design guide](plugins/ludra/skills/make-games/DESIGN.md) on level design (teach, test, twist), fairness checks it can run (timing windows of at least 0.2 s, no blind jumps), game feel, palettes and SVG art direction, and a finishing checklist.
 
 ### Art without limits
 
@@ -520,7 +522,13 @@ npx @ludra/cli new my-game --template topdown    # seen from above: gems, hedges
 npx @ludra/cli new my-game --template breakout   # paddle, bouncing ball, bricks
 npx @ludra/cli new my-game --template physics    # real physics: a crate to push, a rope bridge, a pendulum
 npx @ludra/cli new my-game --template 3d         # 3D: floating islands, crystals, a raft, a portal
+npx @ludra/cli new my-game --template shmup      # a ship, enemy waves, a boss with phases
+npx @ludra/cli new my-game --template puzzle     # sokoban: pack crates home, with undo and solver-proven levels
+npx @ludra/cli new my-game --template cards      # a card duel by candlelight: drag cards into the lantern
+npx @ludra/cli new my-game --template racing     # a top-down circuit, three rivals, laps and drifts
 ```
+
+Every other genre starts from the nearest template: the [genre table](docs/README.md) names it, and the skill's guide for that genre says what to build on top (tower defense from `topdown`, roguelikes from `puzzle`, point-and-click from `cards`, first-person and flight from `3d`).
 
 Each template ships with tests that prove it can be won without dying, and its own look: the platformer in SVG sprites, the breakout drawn entirely in code, the grove lit by code over SVG sprites, Crate & Chasm on Rapier with joints you can see in `--debug`, Sky Islands in 3D with render hooks for its clouds, hero and portal. The breakout route is 28 seconds long, so the skill teaches agents to write a small autopilot that plays the level and prints the input, instead of guessing.
 
@@ -587,7 +595,7 @@ No audio files are needed, and sound has no ceiling. A scene designs its own `"s
 
 For everything else, a script's `sound` hook gets the real Web Audio API, the way draw hooks get the real canvas: Crate & Chasm's wind grows as you climb, the spiked ball hisses as fast as it swings and the bridge creaks under your feet. Every template ships with its own sounds and music, and `ludra review` flags stock beeps and silent games. Presentation never touches the simulation, so polishing a game can't break its tests, and `ludra check` reports any missing image or audio file along with the files that do exist.
 
-## Components (v0.96)
+## Components (v1.0)
 
 | Component | What it does |
 | --- | --- |
@@ -611,7 +619,19 @@ For everything else, a script's `sound` hook gets the real Web Audio API, the wa
 | `tween` | Eases x, y, rotation, scale or opacity: lifts that pause at each floor, gates that open on an event, bobbing coins |
 | `mesh` | 3D: how it looks: a shape or its body's with physically based materials and textures, or a glTF `model` with skeletal animation |
 | `light` | 3D: a sun with shadows, sky fill, point, spot and ambient lights |
-| `camera3d` | 3D: follow, orbit, first-person or fixed camera |
+| `camera3d` | 3D: follow, orbit, first-person, third-person or fixed camera |
+| `chase` | Hunts a target it can see, around walls in 2D and 3D, searches where it lost it, then goes home |
+| `item`, `lock`, `dialogue` | Inventory pickups, doors that need them, and conversations with choices that set story flags |
+| `health`, `damage` | Hit points, teams, invulnerability, drops; what hurts and how hard, with knockback |
+| `shooter`, `projectile`, `melee` | Guns, patterns and bullet hell (aimed, leading, hitscan in 3D); bullets that pierce, bounce or home; swings with wind-up, strike and recovery |
+| `spawner` | Sends enemies; scene `waves` send them in waves |
+| `clickable`, `ui` | The mouse, a finger or a pen: click, hover, drag and drop, select and command units; buttons, bars, panels and text on screen |
+| `card`, `pile` | Cards and the piles they sit in: fans, face up or down, seeded shuffles |
+| `gridMove`, `gridTarget` | One cell at a time: push puzzles, ice, match-3, monsters that chase or strike; scene `grid` and `turns` |
+| `vehicle`, `driver`, `track` | Cars with drift and boost in 2D and 3D, opponents with skill and rubber-banding, laps, gates and places |
+| `follow` | Walks a path or to an entity: creeps along a lane, traffic, escorts |
+| `flight` | 3D: planes that bank and stall, and ships that turn flat |
+| `beat` | A beat clock on the music's tempo, charts of notes judged perfect, good or miss |
 
 Falling out of the bottom of the world also counts as a death. Scene-level `effects` add particles, sound and shake to game events. Run `ludra components effects` for every option.
 
@@ -652,7 +672,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together.
 - ~~**v0.97: Ludra Studio.** A desktop app (`ludra studio`) to watch an agent make a game live: every change shows up in place with its diff, the game keeps its state through hot reload, and entities, an inspector, problems, tests and review sit beside it. See [`docs/studio.md`](docs/studio.md).~~ Done.
 - ~~**v0.98: game systems.** Enemies that hunt (`chase`) and `world.findPath` in 2D and 3D, items, locks, flags and dialogue for stories, saving the player's game with Continue, and a pause menu. See [`docs/systems.md`](docs/systems.md).~~ Done.
 - ~~**v0.99: Studio as an editor.** A person works on the game next to the agent: select, drag, place, duplicate, delete and undo in the game view, a palette of prefabs and blocks, and an editable inspector. Every edit is a minimal diff to the same scene files the agent edits, never over the agent's work, never a broken scene. `ludra solve` carries its search along long levels with a beam. See [`docs/editor.md`](docs/editor.md).~~ Done.
-- **v1.0.** Any genre in 2D or 3D, as far as the agent wants to take it, with a `make-games` skill and complete docs: an engine where an AI makes games people want to play.
+- ~~**v1.0: every genre.** Combat and waves, the pointer and UI, cards, grids and turns, vehicles and tracks, first- and third-person control, flight and a beat clock; templates for shmups, puzzles, cards and racing; a `make-games` skill with a guide per genre; complete docs; and a gauntlet of sixteen games, one per genre, that pass `review --strict`. See [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md).~~ Done.
+- **Next:** what people make with it decides. Known gaps: `solve` chaining goals and planning through keys and locks, and `fuzz` following a game across rooms.
 
 ## Contributing
 

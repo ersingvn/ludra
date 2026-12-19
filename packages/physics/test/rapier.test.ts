@@ -194,6 +194,34 @@ describe("character controller", () => {
     assert.equal(world.get("hero")!.body!.grounded, true, "slid back down to the ground while still pressing into the wall");
   });
 
+  test("can't climb the side of a dynamic pillar it shoves (it only stands on tops)", () => {
+    // Taller than a jump: a static one blocks the player, and so must a dynamic one it tips a little.
+    const pillar: EntityDef = { id: "pillar", components: { transform: { x: 400, y: 420 }, body: { type: "dynamic", width: 40, height: 160, density: 8, friction: 0.8 } } };
+    const player: EntityDef = { id: "hero", components: { transform: { x: 300, y: 482 }, body: { type: "dynamic", width: 28, height: 36, shape: "capsule" }, platformer: { speed: 240, jumpSpeed: 680 } } };
+    const world = new World({ world: { physics: "rapier", gravity: 1800 }, entities: [ground, ...walls, pillar, player] });
+    const ledges: string[] = [];
+    simulate(world, InputScript.parse(`right:0.5s, ${Array(8).fill("wait:0.1s, right+jump:0.45s, right:0.3s").join(", ")}`), 8 * 60, (w) => {
+      const b = w.get("hero")!.body!;
+      const p = w.get("pillar")!.transform;
+      // Grounded only on the ground, or on the pillar once it has tipped far enough to walk on.
+      const fine = b.standingOn?.id === "ground" || (b.standingOn?.id === "pillar" && Math.abs(p.rotation) > 30);
+      if (b.grounded && !fine) ledges.push(`frame ${w.frame}: y ${w.get("hero")!.transform.y.toFixed(1)} on ${b.standingOn?.id}, pillar at ${p.rotation.toFixed(0)}°`);
+    });
+    assert.deepEqual(ledges.slice(0, 3), [], "stood on the pillar's side");
+  });
+
+  test("its weight tips a seesaw it stands on (weight 0: hardly)", () => {
+    const tilt = (weight: number) => {
+      const plank: EntityDef = { id: "plank", components: { transform: { x: 480, y: 400 }, body: { type: "dynamic", width: 300, height: 16 }, joint: { type: "revolute", anchor: { x: 0, y: 0 }, min: -20, max: 20 } } };
+      // On the left end: pressing it down turns the plank counter-clockwise (negative).
+      return run(rapier(plank, hero(380, 373, { weight })), 1).get("plank")!.transform.rotation;
+    };
+    const heavy = tilt(1);
+    const light = tilt(0);
+    assert.ok(heavy < -15, `tipped down on the player's side: ${heavy.toFixed(1)}°`);
+    assert.ok(light > -8, `weightless, it barely moves: ${light.toFixed(1)}°`);
+  });
+
   test("rides a moving platform", () => {
     const lift: EntityDef = {
       id: "lift",

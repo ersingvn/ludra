@@ -170,7 +170,7 @@ Sound is half of how a game feels, and nothing limits it. Every player action an
 Most of these are one short script. Use them to make each game feel different:
 
 - **Switch and gate:** touching a switch sets `gate.state.open`; the gate destroys itself or slides away.
-- **Wind zone:** while the player `touches` a sensor area, add to their `vx` every frame.
+- **Wind zone:** while the player `touches` a sensor area, push them. The `platformer` component sets `vx` from the keys every frame, so adding to `vx` gives a steady drift of exactly that much (`player.vx += 60` while inside), not a growing push. `vy` does carry over from frame to frame (gravity builds on it), so an updraft is `player.vy -= 40` each frame, capped (`Math.max(player.vy, -300)`).
 - **Gravity flip pad:** a script that sets the player's velocity upward every frame while active.
 - **Crumbling path:** a row of falling platforms with increasing `delay`, so the player must keep moving.
 - **Collect-all door:** a door that opens when `world.score` reaches a number.

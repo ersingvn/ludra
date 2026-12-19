@@ -1,0 +1,28 @@
+{
+  "tests": [
+    {
+      "name": "holding fire clears the scouts and brings the warden down",
+      "inputs": "action:14s",
+      "assert": [
+        "won == true",
+        "deaths == 0",
+        "events.waveclear == 2",
+        "alive.enemy == 0",
+        "score == 240",
+        "health.ship == 3",
+        "wave == 2"
+      ]
+    },
+    {
+      "name": "without firing, the scouts ram the ship, a blink of grace between hits",
+      "duration": "10s",
+      "assert": [
+        "health.ship == 1",
+        "events.hit == 2",
+        "alive.enemy >= 1 at 1s",
+        "deaths == 0",
+        "won == false"
+      ]
+    }
+  ]
+}

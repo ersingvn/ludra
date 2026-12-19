@@ -1,0 +1,11 @@
+{
+  "description": "A heavy gunship: drifts down, then patrols back and forth across the sky firing three-way fans.",
+  "components": {
+    "body": { "type": "kinematic", "width": 40, "height": 36, "sensor": true },
+    "health": { "max": 10, "score": 60 },
+    "damage": { "amount": 1, "to": ["player"] },
+    "follow": { "speed": 60, "end": "loop" },
+    "shooter": { "projectile": "spark", "rate": 0.45, "aim": 90, "delay": 2, "pattern": { "count": 3, "spread": 50 } },
+    "script": { "src": "scripts/enemy.ts", "params": { "kind": "lantern" } }
+  }
+}

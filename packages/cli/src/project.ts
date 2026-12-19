@@ -26,6 +26,11 @@ export interface ProjectConfig {
   entry: string;
   /** `pixelated`: the page shows the canvas at a whole multiple of its size, with hard pixels. */
   window: { width: number; height: number; pixelated: boolean };
+  /**
+   * Scenes only tests play (a drill, a fixture), as paths relative to the project: tests run in them,
+   * but review doesn't hold them to what a level must be (winnable, styled, scored).
+   */
+  testScenes: string[];
 }
 
 export interface Project {
@@ -54,7 +59,11 @@ export function loadProject(dir: string): Project {
     name: raw.name ?? "untitled",
     entry: raw.entry ?? "scenes/main.scene.json",
     window: { width: raw.window?.width ?? 960, height: raw.window?.height ?? 540, pixelated: raw.window?.pixelated === true },
+    testScenes: Array.isArray(raw.testScenes) ? raw.testScenes.filter((s): s is string => typeof s === "string").map((s) => s.replaceAll("\\", "/").replace(/^\.\//, "")) : [],
   };
+  if (raw.testScenes !== undefined && !Array.isArray(raw.testScenes)) {
+    throw new CliError(`ludra.json: "testScenes" must be a list of scene paths, e.g. ["scenes/drill.scene.json"].`);
+  }
   const entryPath = join(root, config.entry);
   return { dir: root, config, entryPath, entryLabel: relative(root, entryPath).replaceAll("\\", "/") };
 }
@@ -129,7 +138,8 @@ export function readScene(project: Project, scenePath: string = project.entryLab
     const own = (raw as { prefabs?: unknown }).prefabs;
     raw = { ...raw, prefabs: { ...files.prefabs, ...(own && typeof own === "object" ? own : {}) } };
   }
-  const { scene, diagnostics } = validateScene(raw);
+  const { scene, diagnostics: found } = validateScene(raw);
+  const diagnostics = withoutFiredCustomEvents(project, raw, found);
   diagnostics.unshift(...files.diagnostics);
   if (!scene) return { label, diagnostics };
 
@@ -267,6 +277,24 @@ function modelProblems(project: Project, scene: SceneDef): Diagnostic[] {
   }
   return diagnostics;
 }
+
+/**
+ * An effect keyed by a custom event that a script fires (world.emit("home")) or a button emits is no
+ * typo of a built-in one ("hover"): drop W_EVENT_LOOKS_LIKE_TYPO for it.
+ */
+function withoutFiredCustomEvents(project: Project, raw: unknown, diagnostics: Diagnostic[]): Diagnostic[] {
+  if (!diagnostics.some((d) => d.code === "W_EVENT_LOOKS_LIKE_TYPO")) return diagnostics;
+  const sceneText = JSON.stringify(raw);
+  const scripts = listFiles(project.dir, "scripts")
+    .filter((path) => /\.(ts|js)$/.test(path))
+    .map((path) => readFileSync(join(project.dir, path), "utf8"))
+    .join("\n");
+  const fired = (event: string) =>
+    sceneText.includes(`"emit":${JSON.stringify(event)}`) || ["\"", "'", "`"].some((q) => new RegExp(`emit\\(\\s*${q}${escapeRegExp(event)}${q}`).test(scripts));
+  return diagnostics.filter((d) => d.code !== "W_EVENT_LOOKS_LIKE_TYPO" || !fired(d.path.slice("effects.".length)));
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Files under a project folder, as project-relative paths with forward slashes. */
 function listFiles(dir: string, folder: string): string[] {

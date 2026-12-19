@@ -1,0 +1,80 @@
+{
+  "name": "Cornered",
+  "world": {
+    "width": 240,
+    "height": 160,
+    "gravity": 0,
+    "background": "#20242e"
+  },
+  "grid": {
+    "cell": 40,
+    "undo": "action"
+  },
+  "prefabs": {
+    "player": {
+      "components": {
+        "sprite": {
+          "color": "#ffd24a",
+          "width": 30,
+          "height": 30,
+          "layer": 2
+        },
+        "gridMove": {
+          "player": true,
+          "push": true
+        }
+      }
+    },
+    "box": {
+      "components": {
+        "sprite": {
+          "color": "#b07a3c",
+          "width": 34,
+          "height": 34,
+          "layer": 1
+        },
+        "gridMove": {
+          "pushable": true
+        }
+      }
+    },
+    "target": {
+      "components": {
+        "sprite": {
+          "color": "#3f8f5a",
+          "width": 18,
+          "height": 18
+        },
+        "gridTarget": {}
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "level",
+      "components": {
+        "transform": {
+          "x": 0,
+          "y": 0
+        },
+        "tilemap": {
+          "tileSize": 40,
+          "rows": [
+            "######",
+            "#$  o#",
+            "#  @ #",
+            "######"
+          ],
+          "legend": {
+            "#": {
+              "color": "#556070"
+            },
+            "@": "player",
+            "$": "box",
+            "o": "target"
+          }
+        }
+      }
+    }
+  ]
+}

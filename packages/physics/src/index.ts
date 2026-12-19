@@ -418,13 +418,17 @@ export class RapierPhysics implements PhysicsEngine {
     if (e.topdown?.clampToWorld) clampToWorld(e, host);
     body.setNextKinematicTranslation(toRapier(t.x, t.y));
 
-    // Ground: what's under the player now, if it fell or walked onto something.
-    const touching = falls && controller.computedGrounded();
+    // Ground: what's under the player now, if it fell or walked onto something. Rapier's own
+    // test counts any contact facing up a hair as ground, such as the side of a crate the player
+    // shoves and tilts, which let players climb walls of dynamic bodies; check the slope too.
+    const ground = falls && controller.computedGrounded() ? this.groundUnder(link, t) : undefined;
+    const touching = !!ground;
     link.airborne = touching ? 0 : link.airborne + 1;
     b.grounded = touching || (falls && wasGrounded && b.vy >= 0 && link.airborne <= COYOTE_STEPS);
     const previous = b.standingOn;
     b.standingOn = undefined;
     if (b.grounded) {
+      if (ground) b.standingOn = ground.entity;
       for (let i = 0; i < controller.numComputedCollisions(); i++) {
         const hit = controller.computedCollision(i);
         const other = hit?.collider ? this.byCollider.get(hit.collider.handle) : undefined;
@@ -432,6 +436,7 @@ export class RapierPhysics implements PhysicsEngine {
       }
       // Snapping down a slope reports no collision: it still stands where it stood.
       b.standingOn ??= previous;
+      this.pressDown(link, host);
     }
     if (touching && b.vy > 0) b.vy = 0;
     // Bumped its head: stop rising. Only a ceiling counts (normals point at the player, y-up),
@@ -442,6 +447,45 @@ export class RapierPhysics implements PhysicsEngine {
       }
     }
     if (b.grounded && !wasGrounded) host.emit({ type: "land", entity: e.id, ...feet(e) });
+  }
+
+  /** A standing player's weight on the dynamic body under it, at its feet: seesaws tip. */
+  private pressDown(link: Link, host: PhysicsHost): void {
+    const e = link.entity;
+    const under = e.body!.standingOn ? this.links.get(e.body!.standingOn) : undefined;
+    const weight = e.platformer?.weight ?? 1;
+    if (!under || weight <= 0 || under.entity.body!.type !== "dynamic") return;
+    const down = link.collider.mass() * host.gravity * e.body!.gravityScale * weight * FIXED_DT;
+    under.body.applyImpulseAtPoint(toRapier(0, down), toRapier(e.transform.x, e.transform.y + e.body!.height / 2), true);
+  }
+
+  /**
+   * The solid a player at `at` stands on: one touching it from below whose surface there is no
+   * steeper than the player can walk up. The flattest one wins.
+   */
+  private groundUnder(link: Link, at: { x: number; y: number }): Link | undefined {
+    const { entity: e, collider, body } = link;
+    const b = e.body!;
+    const maxSlope = e.platformer?.maxSlope ?? 50;
+    // A hair of slack past maxSlope: Rapier lets the player stand on exactly that slope.
+    const flattest = maxSlope >= 89 ? 1e-3 : dmath.cos((maxSlope + 1) * DEGREES);
+    const position = toRapier(at.x, at.y);
+    const reach = CONTROLLER_OFFSET + 1;
+    let best: Link | undefined;
+    let bestUp = flattest;
+    this.world.collidersWithAabbIntersectingAabb(position, { x: b.width / 2 + reach, y: b.height / 2 + reach }, (other) => {
+      if (other.handle === collider.handle || other.isSensor()) return true;
+      const owner = this.byCollider.get(other.handle);
+      if (!owner) return true;
+      // The normal on the other solid points out of it, at the player; up is +y in Rapier.
+      const contact = other.contactShape(collider.shape, position, body.rotation(), reach);
+      if (contact && contact.normal1.y >= bestUp && contact.point1.y <= position.y) {
+        bestUp = contact.normal1.y;
+        best = owner;
+      }
+      return true;
+    });
+    return best;
   }
 
   /** A body is grounded when a solid touches it from below; it then stands on that solid. */
